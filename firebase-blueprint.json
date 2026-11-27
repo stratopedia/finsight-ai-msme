@@ -1,0 +1,121 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile with enterprise RBAC assignment",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "role": { "type": "string", "enum": ["cfo", "analyst", "observer", "admin"] },
+        "companyName": { "type": "string" },
+        "lastLoginAt": { "type": "string" },
+        "hasCompletedTour": { "type": "boolean" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "FinancialSummary": {
+      "title": "FinancialSummary",
+      "description": "Company level financial posture and key metrics",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "monthlyRevenue": { "type": "number" },
+        "monthlyOpex": { "type": "number" },
+        "currentCashBalance": { "type": "number" },
+        "totalReceivables": { "type": "number" },
+        "totalPayables": { "type": "number" },
+        "cashRunwayDays": { "type": "number" },
+        "dso": { "type": "number" },
+        "dpo": { "type": "number" },
+        "lastUpdated": { "type": "string" }
+      },
+      "required": ["userId", "monthlyRevenue", "currentCashBalance"]
+    },
+    "GovernedAction": {
+      "title": "GovernedAction",
+      "description": "Governed AI recommendations requiring role-specific review or authorization",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "estimatedCashImpact": { "type": "number" },
+        "formattedCashImpact": { "type": "string" },
+        "urgency": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending_approval", "executed", "rejected"] },
+        "riskReduction": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "auditNote": { "type": "string" }
+      },
+      "required": ["id", "title", "status"]
+    },
+    "Simulation": {
+      "title": "Simulation",
+      "description": "Saved What-If stress test scenario outputs",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "customerDelayDays": { "type": "number" },
+        "delayAmountLakhs": { "type": "number" },
+        "supplierPriceHikePercent": { "type": "number" },
+        "revenueShockPercent": { "type": "number" },
+        "projectedCashBalance": { "type": "number" },
+        "resultingRiskTier": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "resultingRiskTier"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Multi-tenant organizational entity with isolated balance sheets and membership lists",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "cin": { "type": "string" },
+        "industry": { "type": "string" },
+        "tier": { "type": "string" },
+        "currency": { "type": "string", "enum": ["INR", "USD"] },
+        "ownerUid": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "name", "industry"]
+    },
+    "AgentFeedback": {
+      "title": "AgentFeedback",
+      "description": "User feedback and ratings for agent suggestions and financial reasoning for model refinement",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "messageId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "tenantId": { "type": "string" },
+        "rating": { "type": "string", "enum": ["helpful", "unhelpful"] },
+        "feedbackTag": { "type": "string" },
+        "feedbackNote": { "type": "string", "maxLength": 1000 },
+        "agentSuggestionSnippet": { "type": "string", "maxLength": 2000 },
+        "proposedActionId": { "type": "string" },
+        "model": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "messageId", "userId", "rating", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/agent_feedback/{feedbackId}": {
+      "schema": "AgentFeedback",
+      "description": "Global collection of agent suggestion ratings captured for AI model continuous improvement and reinforcement learning"
+    },
+    "/users/{userId}/agent_feedback/{feedbackId}": {
+      "schema": "AgentFeedback",
+      "description": "User-scoped agent feedback logs"
+    }
+  }
+}

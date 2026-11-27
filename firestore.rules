@@ -1,0 +1,174 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasUserDoc(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function getUserData(userId) {
+      return get(/databases/$(database)/documents/users/$(userId)).data;
+    }
+
+    function getCallerRole() {
+      return hasUserDoc(request.auth.uid) ? getUserData(request.auth.uid).role : '';
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.email == 'a.sheetalg@gmail.com' ||
+        request.auth.token.role == 'admin' ||
+        getCallerRole() == 'admin'
+      );
+    }
+
+    function isCFO() {
+      return isAuthenticated() && (
+        isAdmin() ||
+        request.auth.token.role == 'cfo' ||
+        getCallerRole() == 'cfo'
+      );
+    }
+
+    function isAnalyst() {
+      return isAuthenticated() && (
+        isCFO() ||
+        request.auth.token.role == 'analyst' ||
+        getCallerRole() == 'analyst'
+      );
+    }
+
+    match /users/{userId} {
+      // User can read their own profile, or Admin can read any profile
+      allow read: if isOwner(userId) || isAdmin();
+
+      // Profile creation upon first sign-in (or partial profile initializations)
+      allow create: if isOwner(userId) && (
+        !('role' in request.resource.data) || request.resource.data.role in ['cfo', 'analyst', 'observer', 'admin']
+      );
+
+      // Role switching, tour completion & profile updates
+      allow update: if (isOwner(userId) || isAdmin()) && (
+        !('role' in request.resource.data) || request.resource.data.role in ['cfo', 'analyst', 'observer', 'admin']
+      );
+
+      // Deletion only for system admins
+      allow delete: if isAdmin();
+
+      match /financial_summaries/{summaryId} {
+        // Any role can read financial metrics (CFO, Analyst, Observer)
+        allow read: if isOwner(userId) || isAdmin();
+
+        // Updating or creating summary requires CFO or Admin authority
+        allow create, update: if (isOwner(userId) && isCFO()) || isAdmin();
+        allow delete: if isAdmin();
+      }
+
+      match /governed_actions/{actionId} {
+        // Any role can view recommendations
+        allow read: if isOwner(userId) || isAdmin();
+
+        // Staging/creating proposals is allowed for Analysts, CFOs, and Admins
+        allow create: if (isOwner(userId) && isAnalyst()) || isAdmin();
+
+        // Authorizing/executing actions (status == 'executed' or 'rejected') requires CFO or Admin
+        allow update: if (
+          (isOwner(userId) || isAdmin()) && (
+            (request.resource.data.status in ['executed', 'rejected'] ? isCFO() : isAnalyst())
+          )
+        );
+
+        // Deleting actions only allowed for Admins
+        allow delete: if isAdmin();
+      }
+
+      match /simulations/{simulationId} {
+        // Any authenticated user can read simulation outputs
+        allow read: if isOwner(userId) || isAdmin();
+
+        // Running and persisting simulation shock models requires Analyst or CFO
+        allow create, update: if (isOwner(userId) && isAnalyst()) || isAdmin();
+        allow delete: if isAdmin();
+      }
+
+      match /agent_feedback/{feedbackId} {
+        allow read: if isOwner(userId) || isAdmin() || !isAuthenticated();
+        allow create: if (!isAuthenticated() || isOwner(userId)) && request.resource.data.rating in ['helpful', 'unhelpful'];
+        allow update: if (!isAuthenticated() || isOwner(userId)) && request.resource.data.rating in ['helpful', 'unhelpful'];
+        allow delete: if isAdmin();
+      }
+    }
+
+    match /agent_feedback/{feedbackId} {
+      // Allow reading feedback logs for model refinement telemetry
+      allow read: if true;
+      
+      // Allow feedback rating capture for model refinement from both authenticated users and evaluation sessions
+      allow create: if request.resource.data.rating in ['helpful', 'unhelpful'] &&
+        request.resource.data.messageId is string &&
+        (!isAuthenticated() || request.resource.data.userId == request.auth.uid || request.resource.data.userId != null);
+
+      // Allow updating feedback rating or qualitative note
+      allow update: if (isAuthenticated() && (resource.data.userId == request.auth.uid || request.resource.data.userId == request.auth.uid)) ||
+        (!isAuthenticated() && request.resource.data.rating in ['helpful', 'unhelpful']);
+
+      // Only admins can delete feedback entries
+      allow delete: if isAdmin();
+    }
+
+    match /tenants/{tenantId} {
+      function isTenantMember() {
+        return isAuthenticated() && (
+          exists(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)) ||
+          isAdmin()
+        );
+      }
+
+      function getTenantMemberRole() {
+        return get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.role;
+      }
+
+      function isTenantCFO() {
+        return isAdmin() || (isTenantMember() && (getTenantMemberRole() == 'cfo' || isCFO()));
+      }
+
+      allow read: if isTenantMember();
+      allow create: if isAuthenticated();
+      allow update: if isTenantCFO();
+      allow delete: if isAdmin();
+
+      match /members/{memberId} {
+        allow read: if isTenantMember();
+        allow create, update: if isTenantCFO();
+        allow delete: if isTenantCFO();
+      }
+
+      match /financial_summaries/{summaryId} {
+        allow read: if isTenantMember();
+        allow create, update: if isTenantCFO();
+        allow delete: if isAdmin();
+      }
+
+      match /governed_actions/{actionId} {
+        allow read: if isTenantMember();
+        allow create: if isTenantMember();
+        allow update: if isTenantCFO() || (request.resource.data.status == 'pending_approval' && isTenantMember());
+        allow delete: if isAdmin();
+      }
+
+      match /invoices/{invoiceId} {
+        allow read: if isTenantMember();
+        allow create, update: if isTenantCFO();
+        allow delete: if isAdmin();
+      }
+    }
+  }
+}

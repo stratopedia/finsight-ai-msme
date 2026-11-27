@@ -1,0 +1,98 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "User profile with role and organization info",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "cfo", "analyst", "viewer"] },
+        "companyName": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "lastLoginAt": { "type": "string" }
+      },
+      "required": ["id", "email", "role"]
+    },
+    "UserFinancialSummary": {
+      "title": "User Financial Summary",
+      "description": "Financial summary for the user's business",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "companyName": { "type": "string" },
+        "annualTurnover": { "type": "number" },
+        "operatingCashBalance": { "type": "number" },
+        "formattedCashBalance": { "type": "string" },
+        "healthScore": { "type": "number" },
+        "healthRiskTier": { "type": "string" },
+        "totalReceivablesOutstanding": { "type": "number" },
+        "overdueReceivablesAmount": { "type": "number" },
+        "lastUpdated": { "type": "string" }
+      },
+      "required": ["userId", "companyName", "operatingCashBalance", "healthScore"]
+    },
+    "UserGovernedAction": {
+      "title": "User Governed Action",
+      "description": "Governed financial actions and decisions taken by the user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "estimatedCashImpact": { "type": "number" },
+        "formattedCashImpact": { "type": "string" },
+        "urgency": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending_approval", "executed", "rejected"] },
+        "riskReduction": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "auditNote": { "type": "string" },
+        "authorizedBy": { "type": "string" }
+      },
+      "required": ["id", "userId", "title", "status"]
+    },
+    "UserScenarioSimulation": {
+      "title": "User Scenario Simulation",
+      "description": "Saved what-if financial stress test simulations",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "scenarioName": { "type": "string" },
+        "customerDelayDays": { "type": "number" },
+        "delayAmountLakhs": { "type": "number" },
+        "supplierPriceHikePercent": { "type": "number" },
+        "revenueShockPercent": { "type": "number" },
+        "emergencyCapexLakhs": { "type": "number" },
+        "simulatedHealthScore": { "type": "number" },
+        "simulatedEndingCash": { "type": "number" },
+        "runwayImpactDays": { "type": "number" },
+        "resultingRiskTier": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "userId", "scenarioName", "simulatedHealthScore"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile document"
+    },
+    "users/{userId}/financial_summaries/{summaryId}": {
+      "schema": "UserFinancialSummary",
+      "description": "Financial summary records"
+    },
+    "users/{userId}/governed_actions/{actionId}": {
+      "schema": "UserGovernedAction",
+      "description": "Governed decisions and audit log"
+    },
+    "users/{userId}/simulations/{simulationId}": {
+      "schema": "UserScenarioSimulation",
+      "description": "Saved scenario simulations"
+    }
+  }
+}
