@@ -231,7 +231,7 @@ export interface Tenant {
   tier: 'Growth MSME' | 'Mid-Market Enterprise' | 'Emerging Enterprise';
   currency: Currency;
   createdAt: string;
-  logoColor: 'blue' | 'indigo' | 'emerald' | 'amber' | 'purple';
+  logoColor: 'blue' | 'indigo' | 'emerald' | 'amber' | 'purple' | 'rose';
   userRole: 'cfo' | 'analyst' | 'observer' | 'admin';
   members: TenantMember[];
   summary: CompanyFinancialSummary;

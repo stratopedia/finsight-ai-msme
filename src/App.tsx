@@ -31,7 +31,8 @@ import {
   INITIAL_INVOICES, 
   INITIAL_RISK_SIGNALS, 
   INITIAL_GOVERNED_ACTIONS, 
-  GENERATE_CASH_FORECAST 
+  GENERATE_CASH_FORECAST,
+  GENERATE_TENANT_CASH_FORECAST
 } from './data/mockFinancialData';
 
 import { 
@@ -69,7 +70,9 @@ export default function App() {
   const [invoices, setInvoices] = useState<InvoiceItem[]>(currentTenant.invoices || INITIAL_INVOICES);
   const [riskSignals, setRiskSignals] = useState<RiskSignal[]>(currentTenant.riskSignals || INITIAL_RISK_SIGNALS);
   const [governedActions, setGovernedActions] = useState<GovernedAction[]>(currentTenant.governedActions || INITIAL_GOVERNED_ACTIONS);
-  const [cashForecast, setCashForecast] = useState<CashForecastPoint[]>(GENERATE_CASH_FORECAST());
+  const [cashForecast, setCashForecast] = useState<CashForecastPoint[]>(() =>
+    GENERATE_TENANT_CASH_FORECAST(currentTenant.summary || INITIAL_COMPANY_SUMMARY)
+  );
 
   const [selectedIndicator, setSelectedIndicator] = useState<FinancialHealthIndicator | null>(null);
   const [selectedAction, setSelectedAction] = useState<GovernedAction | null>(null);
@@ -174,12 +177,24 @@ export default function App() {
       setInvoices(currentTenant.invoices);
       setRiskSignals(currentTenant.riskSignals);
       setGovernedActions(currentTenant.governedActions);
-      setCashForecast(GENERATE_CASH_FORECAST());
+      setCashForecast(GENERATE_TENANT_CASH_FORECAST(currentTenant.summary));
     }
-  }, [currentTenant.id, currentTenant.summary.healthScore]);
+  }, [currentTenant.id, currentTenant.summary.healthScore, currentTenant.summary.cashBalance]);
 
-  // Fetch live state from backend API if running
+  // Fetch live state from backend API if running (only applies to primary Nova backend ledger)
   const refreshData = async () => {
+    if (currentTenantId !== 'tenant_nova') {
+      setIsRefreshing(true);
+      setSummary(currentTenant.summary);
+      setIndicators(currentTenant.healthIndicators);
+      setInvoices(currentTenant.invoices);
+      setRiskSignals(currentTenant.riskSignals);
+      setGovernedActions(currentTenant.governedActions);
+      setCashForecast(GENERATE_TENANT_CASH_FORECAST(currentTenant.summary));
+      setTimeout(() => setIsRefreshing(false), 250);
+      return;
+    }
+
     setIsRefreshing(true);
     try {
       const [sumRes, indRes, invRes, cashRes, riskRes, auditRes] = await Promise.all([
@@ -229,8 +244,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    refreshData();
-  }, []);
+    if (currentTenantId === 'tenant_nova') {
+      refreshData();
+    }
+  }, [currentTenantId]);
 
   const showNotification = (message: string, type: 'success' | 'info' = 'success') => {
     setNotification({ message, type });

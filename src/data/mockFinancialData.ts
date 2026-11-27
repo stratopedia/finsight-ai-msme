@@ -654,3 +654,56 @@ export const GENERATE_CASH_FORECAST = (delayFactor = 0, priceHike = 0, capex = 0
 
   return points;
 };
+
+export const GENERATE_TENANT_CASH_FORECAST = (
+  summary: CompanyFinancialSummary
+): CashForecastPoint[] => {
+  if (summary.companyName.includes('Nova Dynamics')) {
+    return GENERATE_CASH_FORECAST();
+  }
+
+  const startCash = summary.cashBalance;
+  const endCash = summary.projected30DayCash;
+  const netDelta30d = endCash - startCash;
+  const milestones = [
+    { day: 1, dateStr: 'Sep 02', label: 'Day 1', share: 0.0, event: 'Opening Operating Balance' },
+    { day: 5, dateStr: 'Sep 06', label: 'Day 5', share: 0.14, event: 'Vendor Raw Material Outflow' },
+    { day: 10, dateStr: 'Sep 11', label: 'Day 10', share: 0.28, event: 'Payroll & Statutory Deductions' },
+    { day: 15, dateStr: 'Sep 16', label: 'Day 15', share: 0.48, event: 'Mid-Month Receivables Settlement' },
+    { day: 20, dateStr: 'Sep 21', label: 'Day 20', share: 0.65, event: 'Utility, Logistics & Debt Service' },
+    { day: 25, dateStr: 'Sep 26', label: 'Day 25', share: 0.84, event: 'Key Account Collection Milestone' },
+    { day: 30, dateStr: 'Oct 01', label: 'Day 30', share: 1.0, event: '30-Day Ending Cash Position' }
+  ];
+
+  let prevCash = startCash;
+  return milestones.map((m, idx) => {
+    const projectedCash = Math.round(
+      startCash + netDelta30d * m.share + (idx === 2 || idx === 4 ? -Math.round(summary.monthlyBurnRate * 0.08) : 0)
+    );
+    const clampedCash = Math.max(0, idx === milestones.length - 1 ? endCash : projectedCash);
+    const netFlow = idx === 0 ? 0 : clampedCash - prevCash;
+    const baseOutflow = Math.round(summary.monthlyBurnRate / 6);
+    const inflow = netFlow >= 0 ? baseOutflow + netFlow : Math.max(0, baseOutflow + netFlow);
+    const outflow = inflow - netFlow;
+    prevCash = clampedCash;
+
+    let riskStatus: 'green' | 'orange' | 'red' = 'green';
+    if (clampedCash < 1500000 || summary.riskLevel === 'CRITICAL') riskStatus = 'red';
+    else if (clampedCash < 2800000 || summary.riskLevel === 'HIGH') riskStatus = 'orange';
+
+    return {
+      day: m.day,
+      dateStr: m.dateStr,
+      label: m.label,
+      projectedCash: clampedCash,
+      baselineCash: clampedCash,
+      simulatedCash: clampedCash,
+      inflow,
+      outflow,
+      netFlow,
+      eventTitle: m.event,
+      riskStatus
+    };
+  });
+};
+

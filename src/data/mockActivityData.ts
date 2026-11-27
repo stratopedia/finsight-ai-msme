@@ -138,3 +138,80 @@ export const INITIAL_ZENITH_ACTIVITIES: AuditActivityItem[] = [
     category: 'Receivables'
   }
 ];
+
+export const INITIAL_VANGUARD_ACTIVITIES: AuditActivityItem[] = [
+  {
+    id: 'act-van-1',
+    timestamp: '5 mins ago',
+    actor: {
+      name: 'FinSight Automated Monitor',
+      role: 'system'
+    },
+    type: 'system_alert',
+    title: 'CRITICAL ALERT: Cash Runway Dropped to 10 Days (₹8.4L)',
+    description: 'Operating reserves breached the 15-day critical payroll and furnace power threshold ahead of ₹24.5L monthly burn.',
+    impact: 'Severity: 98/100',
+    status: 'logged',
+    category: 'Liquidity'
+  },
+  {
+    id: 'act-van-2',
+    timestamp: '12 mins ago',
+    actor: {
+      name: 'FinSight AI CFO Agent',
+      role: 'agent'
+    },
+    type: 'proposal',
+    title: 'Staged Emergency TReDS Bundle for Deccan Heavy Motors (₹26.40L)',
+    description: 'Prepared instant institutional factoring package for 92-day overdue invoice VFC-2026-041 to unlock ₹25.35L within 24 hours.',
+    impact: '+₹25.35L Liquid Cash',
+    status: 'pending',
+    category: 'Receivables'
+  },
+  {
+    id: 'act-van-3',
+    timestamp: '40 mins ago',
+    actor: {
+      name: 'FinSight Automated Monitor',
+      role: 'system'
+    },
+    type: 'system_alert',
+    title: 'Bank Covenant Breach Warning: DSCR Fell to 0.92x',
+    description: 'Debt Service Coverage Ratio slipped below 1.50x term-loan covenant due to ₹49.2L trapped in >60d overdue receivables.',
+    impact: 'Covenant Breach Risk',
+    status: 'logged',
+    category: 'Governance'
+  }
+];
+
+export const INITIAL_SOLARIS_ACTIVITIES: AuditActivityItem[] = [
+  {
+    id: 'act-sol-1',
+    timestamp: '8 mins ago',
+    actor: {
+      name: 'FinSight Automated Monitor',
+      role: 'system'
+    },
+    type: 'system_alert',
+    title: 'CRITICAL ALERT: 13-Day Cash Runway & Unhedged USD Import Payable',
+    description: 'Liquid cash (₹11.2L) faces acute compression from ₹18.4L imported diagnostic sensor customs payable due in 12 days.',
+    impact: 'Severity: 95/100',
+    status: 'logged',
+    category: 'Liquidity'
+  },
+  {
+    id: 'act-sol-2',
+    timestamp: '18 mins ago',
+    actor: {
+      name: 'FinSight AI CFO Agent',
+      role: 'agent'
+    },
+    type: 'proposal',
+    title: 'Staged Statutory Recovery Notice: State Health Procurement Corp',
+    description: 'Drafted MSMED Section 16 legal demand for ₹22.50L overdue 98 days alongside immediate TReDS factoring for MedCare Network.',
+    impact: '+₹22.50L Recoverable',
+    status: 'pending',
+    category: 'Receivables'
+  }
+];
+

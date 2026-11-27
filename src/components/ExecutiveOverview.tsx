@@ -68,9 +68,21 @@ export const ExecutiveOverview: React.FC<ExecutiveOverviewProps> = ({
   const effectiveActivities = activities || currentTenant?.activityLogs || [];
   const effectiveInvoices = invoices || currentTenant?.invoices || [];
 
-  const greenCount = indicators.filter(i => i.status === 'green').length;
-  const orangeCount = indicators.filter(i => i.status === 'orange').length;
-  const redCount = indicators.filter(i => i.status === 'red').length;
+  const greenIndicators = indicators.filter(i => i.status === 'green');
+  const orangeIndicators = indicators.filter(i => i.status === 'orange');
+  const redIndicators = indicators.filter(i => i.status === 'red');
+
+  const greenCount = greenIndicators.length;
+  const orangeCount = orangeIndicators.length;
+  const redCount = redIndicators.length;
+
+  const formatIndicatorHighlights = (list: FinancialHealthIndicator[], fallbackText: string) => {
+    if (list.length === 0) return fallbackText;
+    return list
+      .slice(0, 3)
+      .map(i => `${i.title.split('(')[0].trim()} (${i.formattedValue})`)
+      .join(', ');
+  };
 
   const pendingActions = governedActions.filter(a => a.status === 'pending_approval');
 
@@ -547,7 +559,7 @@ export const ExecutiveOverview: React.FC<ExecutiveOverviewProps> = ({
               <span>Automated Financial Reasoning</span>
             </div>
             <p className="text-slate-700 text-sm leading-relaxed">
-              {convertText(`Overdue receivables of ₹14.5L out of total outstanding ₹62.0L are currently the main drivers in ${summary.companyName}'s profile. Operating cash reserves remain healthy at ₹42.5L with strong debt coverage.`)}
+              {convertText(summary.aiCfoSummary)}
             </p>
           </div>
 
@@ -630,7 +642,7 @@ export const ExecutiveOverview: React.FC<ExecutiveOverviewProps> = ({
               </span>
             </div>
             <p className="text-xs text-emerald-800/90 leading-snug">
-              Cash runway (69d), DSCR (2.85x), and Gross Margins (29.4%) maintain strong stability.
+              {convertText(formatIndicatorHighlights(greenIndicators, 'No indicators currently in safe green range — review orange and red actions.'))}
             </p>
           </motion.div>
 
@@ -655,7 +667,7 @@ export const ExecutiveOverview: React.FC<ExecutiveOverviewProps> = ({
               </span>
             </div>
             <p className="text-xs text-amber-800/90 leading-snug">
-              DSO stretch (68 days) & Supplier concentration (48.5%) require proactive intervention.
+              {convertText(formatIndicatorHighlights(orangeIndicators, 'No warning-tier indicators currently flagged.'))}
             </p>
           </motion.div>
 
@@ -680,7 +692,7 @@ export const ExecutiveOverview: React.FC<ExecutiveOverviewProps> = ({
               </span>
             </div>
             <p className="text-xs text-rose-800/90 leading-snug">
-              {convertText("Overdue receivables >60d (₹14.5L) & Customer Concentration (Vortex Dynamics ₹24.0L) need immediate mitigation.")}
+              {convertText(formatIndicatorHighlights(redIndicators, 'Zero critical red indicators detected for this entity.'))}
             </p>
           </motion.div>
         </div>

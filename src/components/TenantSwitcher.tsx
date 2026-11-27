@@ -54,10 +54,18 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({
         </span>
       );
     }
+    if (score >= 50) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
+          <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+          {score}/100 • High Risk
+        </span>
+      );
+    }
     return (
-      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
-        <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span>
-        {score}/100 • High Risk
+      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-800 bg-rose-100 border border-rose-300 px-1.5 py-0.5 rounded">
+        <span className="w-1.5 h-1.5 rounded-full bg-rose-600"></span>
+        {score}/100 • Critical
       </span>
     );
   };
@@ -81,6 +89,8 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({
         return 'bg-amber-600 text-white border-amber-700';
       case 'purple':
         return 'bg-purple-600 text-white border-purple-700';
+      case 'rose':
+        return 'bg-rose-600 text-white border-rose-700';
       case 'blue':
       default:
         return 'bg-blue-600 text-white border-blue-700';
@@ -149,7 +159,7 @@ export const TenantSwitcher: React.FC<TenantSwitcherProps> = ({
           </div>
 
           {/* Tenants List */}
-          <div className="p-1.5 max-h-72 overflow-y-auto space-y-1">
+          <div className="p-1.5 max-h-96 overflow-y-auto space-y-1">
             {tenants.map((t) => {
               const isActive = t.id === currentTenant.id;
               return (

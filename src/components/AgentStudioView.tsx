@@ -45,60 +45,34 @@ export const AgentStudioView: React.FC<AgentStudioViewProps> = ({
   const { convertText } = useCurrency();
   const { currentUser, userProfile } = useAuth();
   const { currentTenantId } = useTenant();
-  const [messages, setMessages] = useState<AgentChatMessage[]>([
-    {
-      id: 'msg-init-1',
-      role: 'agent',
-      content: `**FinSight Autonomous Financial Decision Agent Initialized.**\n\nConnected to **${summary.companyName}** live financial ledger and risk matrix.\n\n### Current System Posture:\n- **Health Score:** ${summary.healthScore} / 100 (LOW Risk)\n- **Operating Cash:** ${summary.formattedCashBalance} (69 Days Runway)\n- **Primary Vulnerability:** ₹14.5L overdue receivables > 60 days (🔴 Red Indicator)\n- **Customer Concentration:** Apex Auto Corp represents 38.7% of receivables exposure.\n\nHow can I assist your financial decisions today? You can ask for root-cause diagnoses, simulate cash shocks, or authorize working capital mitigations.`,
-      timestamp: 'Today, 09:00 AM',
-      reasoningSteps: [
-        'Ingested PostgreSQL ledger transactions across Q2-Q3',
-        'Evaluated 9 deterministic health indicators against MSME manufacturing benchmarks',
-        'Correlated client payment aging matrix with 30-day cash projections'
-      ]
-    },
-    {
-      id: 'msg-init-2',
-      role: 'user',
-      content: 'Why is my cash-flow risk profile changing?',
-      timestamp: 'Today, 09:02 AM'
-    },
-    {
-      id: 'msg-init-3',
-      role: 'agent',
-      content: `**Automated Financial Reasoning (Simulated Model):**\n\nOverdue receivables of **₹14.5L** out of total outstanding **₹62.0L** are currently the main drivers in ${summary.companyName}'s profile.\n\n### 3-Tier Indicator Status Matrix:\n- 🟢 **Green (Good):** Operating cash reserves remain healthy at **₹42.5L** with a robust **2.85x DSCR** debt coverage.\n- 🟠 **Orange (Needs Attention):** Days Sales Outstanding (DSO) has stretched to **68 days** (target ≤45d), locking up ~₹18.2L in delayed cash velocity.\n- 🔴 **Red (Critical Attention):** **₹14.5L in overdue receivables >60d** (Vortex Dynamics ₹9.80L, AeroFluidics ₹4.70L). If unaddressed, this will cause 30-day ending cash to miss the ₹70.1L forecast.\n\nI have staged an immediate governed liquidity action for your review below:`,
-      timestamp: 'Today, 09:02 AM',
-      reasoningSteps: [
-        'Analyzed REC-08 (Overdue Receivables > 60d) indicator state: RED (₹14.5L vs threshold ₹5.0L)',
-        'Ran aging correlation: Vortex Dynamics invoice INV-2026-089 has been unpaid for 49 days',
-        'Computed TReDS factoring viability at 8.2% p.a. discount vs overdraft interest cost of 12.5% p.a.'
-      ],
-      toolInvocations: [
-        {
-          toolName: 'FinancialHealthEvaluator',
-          description: 'Evaluated 9 metrics across Liquidity, Receivables, Solvency & Margins',
-          resultSummary: '4 Green, 3 Orange, 2 Red indicators identified'
-        },
-        {
-          toolName: 'TReDSFactoringEngine',
-          description: 'Queried institutional auction clearing rates for automotive OEM invoices',
-          resultSummary: '8.2% p.a. clearing rate available, estimated yield: ₹9.55L within 24 hours'
-        }
-      ],
-      proposedAction: {
-        id: 'act-1',
-        title: 'TReDS Invoice Discounting for Vortex Dynamics Invoices',
-        description: 'Submit ₹9.80L Vortex Dynamics invoice (INV-2026-089) for instant auction on TReDS at competitive 8.2% p.a. rate.',
-        category: 'Liquidity',
-        estimatedCashImpact: 955000,
-        formattedCashImpact: '+₹9.55L Liquid Cash',
-        urgency: 'Immediate',
-        status: 'pending_approval',
-        riskReduction: 'Reduces overdue receivables by 67.5% and prevents cash runway drop.',
-        timestamp: 'Just now'
+  const buildInitialMessages = (
+    tenantSummary: CompanyFinancialSummary,
+    actions: GovernedAction[]
+  ): AgentChatMessage[] => {
+    const topAction = actions.find(a => a.status === 'pending_approval') || actions[0];
+    return [
+      {
+        id: `msg-init-${tenantSummary.companyName}`,
+        role: 'agent',
+        content: `**FinSight Autonomous Financial Decision Agent Initialized.**\n\nConnected to **${tenantSummary.companyName}** live financial ledger and risk matrix.\n\n### Current System Posture:\n- **Health Score:** ${tenantSummary.healthScore} / 100 (${tenantSummary.riskLevel} Risk)\n- **Operating Cash:** ${tenantSummary.formattedCashBalance} (${tenantSummary.runwayDays} Days Runway)\n- **Overdue Receivables (>60d):** ${tenantSummary.formattedOverdueReceivables} out of ${tenantSummary.formattedTotalReceivables} total AR (DSO: ${tenantSummary.dso}d)\n- **Executive Assessment:** ${tenantSummary.aiCfoSummary}\n\nHow can I assist your financial decisions today? You can ask for root-cause diagnoses, simulate cash shocks, or authorize working capital mitigations.`,
+        timestamp: 'Today, 09:00 AM',
+        reasoningSteps: [
+          `Ingested ${tenantSummary.companyName} ledger state (${tenantSummary.riskLevel} Risk)`,
+          `Evaluated liquidity runway (${tenantSummary.runwayDays} days) against MSME safety benchmarks`,
+          `Correlated overdue receivables (${tenantSummary.formattedOverdueReceivables}) with 30-day cash projection (${tenantSummary.formatted30DayCash})`
+        ],
+        proposedAction: topAction
       }
-    }
-  ]);
+    ];
+  };
+
+  const [messages, setMessages] = useState<AgentChatMessage[]>(() =>
+    buildInitialMessages(summary, governedActions)
+  );
+
+  useEffect(() => {
+    setMessages(buildInitialMessages(summary, governedActions));
+  }, [currentTenantId]);
 
   const [inputPrompt, setInputPrompt] = useState('');
   const [isThinking, setIsThinking] = useState(false);
