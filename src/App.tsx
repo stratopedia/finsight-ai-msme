@@ -3,7 +3,7 @@
  * Full-stack React Application Entry
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Header } from './components/Header';
 import { ExecutiveOverview } from './components/ExecutiveOverview';
 import { FinancialHealthView } from './components/FinancialHealthView';
@@ -25,54 +25,286 @@ import { FinSightLogo } from './components/FinSightLogo';
 import { useAuth } from './contexts/AuthContext';
 import { useTenant } from './contexts/TenantContext';
 
-import { 
-  INITIAL_COMPANY_SUMMARY, 
-  INITIAL_HEALTH_INDICATORS, 
-  INITIAL_INVOICES, 
-  INITIAL_RISK_SIGNALS, 
-  INITIAL_GOVERNED_ACTIONS, 
-  GENERATE_CASH_FORECAST,
-  GENERATE_TENANT_CASH_FORECAST
-} from './data/mockFinancialData';
+import { GENERATE_TENANT_CASH_FORECAST } from './data/mockFinancialData';
 
-import { 
-  CompanyFinancialSummary, 
-  FinancialHealthIndicator, 
-  InvoiceItem, 
-  CashForecastPoint, 
-  RiskSignal, 
-  GovernedAction 
+import {
+  CompanyFinancialSummary,
+  FinancialHealthIndicator,
+  InvoiceItem,
+  CashForecastPoint,
+  RiskSignal,
+  GovernedAction,
+  Tenant
 } from './types';
 
+interface TenantLedgerState {
+  tenantId: string;
+  summary: CompanyFinancialSummary;
+  indicators: FinancialHealthIndicator[];
+  invoices: InvoiceItem[];
+  riskSignals: RiskSignal[];
+  governedActions: GovernedAction[];
+  cashForecast: CashForecastPoint[];
+  lastSyncedAt: number;
+}
+
+const collectForeignIds = <T extends { id: string }>(
+  allTenants: Tenant[],
+  targetTenantId: string,
+  ownedIds: Set<string>,
+  getter: (tenant: Tenant) => T[]
+): Set<string> => {
+  const foreignIds = new Set<string>();
+  for (const tenant of allTenants) {
+    if (tenant.id === targetTenantId) continue;
+    for (const item of getter(tenant)) {
+      if (item?.id && !ownedIds.has(item.id)) {
+        foreignIds.add(item.id);
+      }
+    }
+  }
+  return foreignIds;
+};
+
+const filterSummaryForTenant = (
+  candidate: CompanyFinancialSummary | null | undefined,
+  targetTenant: Tenant,
+  responseTenantId?: string
+): CompanyFinancialSummary => {
+  const baseline: CompanyFinancialSummary = {
+    ...targetTenant.summary,
+    tenantId: targetTenant.id
+  };
+
+  if (!candidate) return baseline;
+  if (responseTenantId && responseTenantId !== targetTenant.id) return baseline;
+  if (candidate.tenantId && candidate.tenantId !== targetTenant.id) return baseline;
+  if (
+    candidate.companyName !== targetTenant.summary.companyName ||
+    candidate.cin !== targetTenant.summary.cin
+  ) {
+    return baseline;
+  }
+
+  return {
+    ...candidate,
+    tenantId: targetTenant.id
+  };
+};
+
+const filterIndicatorsForTenant = (
+  candidates: FinancialHealthIndicator[] | null | undefined,
+  targetTenant: Tenant,
+  allTenants: Tenant[],
+  responseTenantId?: string
+): FinancialHealthIndicator[] => {
+  const baseline = targetTenant.healthIndicators.map(item => ({
+    ...item,
+    tenantId: targetTenant.id
+  }));
+
+  if (responseTenantId && responseTenantId !== targetTenant.id) return baseline;
+  if (!Array.isArray(candidates)) return baseline;
+
+  const ownedIds = new Set(targetTenant.healthIndicators.map(item => item.id));
+  const foreignIds = collectForeignIds(allTenants, targetTenant.id, ownedIds, t => t.healthIndicators);
+
+  const filtered = candidates
+    .filter(item => {
+      if (!item || typeof item.id !== 'string') return false;
+      if (item.tenantId && item.tenantId !== targetTenant.id) return false;
+      if (foreignIds.has(item.id)) return false;
+      return (
+        ownedIds.has(item.id) ||
+        item.id.startsWith(`${targetTenant.id}-`) ||
+        item.tenantId === targetTenant.id
+      );
+    })
+    .map(item => ({ ...item, tenantId: targetTenant.id }));
+
+  return filtered.length > 0 ? filtered : baseline;
+};
+
+const filterInvoicesForTenant = (
+  candidates: InvoiceItem[] | null | undefined,
+  targetTenant: Tenant,
+  allTenants: Tenant[],
+  responseTenantId?: string
+): InvoiceItem[] => {
+  const baseline = targetTenant.invoices.map(item => ({
+    ...item,
+    tenantId: targetTenant.id
+  }));
+
+  if (responseTenantId && responseTenantId !== targetTenant.id) return baseline;
+  if (!Array.isArray(candidates)) return baseline;
+
+  const ownedIds = new Set(targetTenant.invoices.map(item => item.id));
+  const foreignIds = collectForeignIds(allTenants, targetTenant.id, ownedIds, t => t.invoices);
+
+  const filtered = candidates
+    .filter(item => {
+      if (!item || typeof item.id !== 'string') return false;
+      if (item.tenantId && item.tenantId !== targetTenant.id) return false;
+      if (foreignIds.has(item.id)) return false;
+      return (
+        ownedIds.has(item.id) ||
+        item.id.startsWith(`${targetTenant.id}-`) ||
+        item.tenantId === targetTenant.id
+      );
+    })
+    .map(item => ({ ...item, tenantId: targetTenant.id }));
+
+  return filtered.length > 0 || candidates.length === 0 ? filtered : baseline;
+};
+
+const filterRiskSignalsForTenant = (
+  candidates: RiskSignal[] | null | undefined,
+  targetTenant: Tenant,
+  allTenants: Tenant[],
+  responseTenantId?: string
+): RiskSignal[] => {
+  const baseline = targetTenant.riskSignals.map(item => ({
+    ...item,
+    tenantId: targetTenant.id
+  }));
+
+  if (responseTenantId && responseTenantId !== targetTenant.id) return baseline;
+  if (!Array.isArray(candidates)) return baseline;
+
+  const ownedIds = new Set(targetTenant.riskSignals.map(item => item.id));
+  const foreignIds = collectForeignIds(allTenants, targetTenant.id, ownedIds, t => t.riskSignals);
+
+  const filtered = candidates
+    .filter(item => {
+      if (!item || typeof item.id !== 'string') return false;
+      if (item.tenantId && item.tenantId !== targetTenant.id) return false;
+      if (foreignIds.has(item.id)) return false;
+      return (
+        ownedIds.has(item.id) ||
+        item.id.startsWith(`${targetTenant.id}-`) ||
+        item.tenantId === targetTenant.id
+      );
+    })
+    .map(item => ({ ...item, tenantId: targetTenant.id }));
+
+  return filtered.length > 0 || candidates.length === 0 ? filtered : baseline;
+};
+
+const filterActionsForTenant = (
+  candidates: GovernedAction[] | null | undefined,
+  targetTenant: Tenant,
+  allTenants: Tenant[],
+  responseTenantId?: string
+): GovernedAction[] => {
+  const baseline = targetTenant.governedActions.map(item => ({
+    ...item,
+    tenantId: targetTenant.id
+  }));
+
+  if (responseTenantId && responseTenantId !== targetTenant.id) return baseline;
+  if (!Array.isArray(candidates)) return baseline;
+
+  const ownedIds = new Set(targetTenant.governedActions.map(item => item.id));
+  const foreignIds = collectForeignIds(allTenants, targetTenant.id, ownedIds, t => t.governedActions);
+
+  const filtered = candidates
+    .filter(item => {
+      if (!item || typeof item.id !== 'string') return false;
+      if (item.tenantId && item.tenantId !== targetTenant.id) return false;
+      if (foreignIds.has(item.id)) return false;
+      return (
+        ownedIds.has(item.id) ||
+        item.id.startsWith(`${targetTenant.id}-`) ||
+        item.tenantId === targetTenant.id
+      );
+    })
+    .map(item => ({ ...item, tenantId: targetTenant.id }));
+
+  return filtered.length > 0 || candidates.length === 0 ? filtered : baseline;
+};
+
+const buildTenantLedgerSnapshot = (
+  targetTenant: Tenant,
+  allTenants: Tenant[]
+): TenantLedgerState => {
+  const summary = filterSummaryForTenant(targetTenant.summary, targetTenant, targetTenant.id);
+  return {
+    tenantId: targetTenant.id,
+    summary,
+    indicators: filterIndicatorsForTenant(targetTenant.healthIndicators, targetTenant, allTenants, targetTenant.id),
+    invoices: filterInvoicesForTenant(targetTenant.invoices, targetTenant, allTenants, targetTenant.id),
+    riskSignals: filterRiskSignalsForTenant(targetTenant.riskSignals, targetTenant, allTenants, targetTenant.id),
+    governedActions: filterActionsForTenant(targetTenant.governedActions, targetTenant, allTenants, targetTenant.id),
+    cashForecast: GENERATE_TENANT_CASH_FORECAST(summary),
+    lastSyncedAt: Date.now()
+  };
+};
+
+const enforceTenantLedger = (
+  ledger: TenantLedgerState | undefined,
+  targetTenant: Tenant,
+  allTenants: Tenant[]
+): TenantLedgerState => {
+  if (!ledger || ledger.tenantId !== targetTenant.id) {
+    return buildTenantLedgerSnapshot(targetTenant, allTenants);
+  }
+
+  const summary = filterSummaryForTenant(ledger.summary, targetTenant, ledger.tenantId);
+  return {
+    tenantId: targetTenant.id,
+    summary,
+    indicators: filterIndicatorsForTenant(ledger.indicators, targetTenant, allTenants, ledger.tenantId),
+    invoices: filterInvoicesForTenant(ledger.invoices, targetTenant, allTenants, ledger.tenantId),
+    riskSignals: filterRiskSignalsForTenant(ledger.riskSignals, targetTenant, allTenants, ledger.tenantId),
+    governedActions: filterActionsForTenant(ledger.governedActions, targetTenant, allTenants, ledger.tenantId),
+    cashForecast:
+      Array.isArray(ledger.cashForecast) && ledger.cashForecast.length > 0
+        ? ledger.cashForecast
+        : GENERATE_TENANT_CASH_FORECAST(summary),
+    lastSyncedAt: ledger.lastSyncedAt
+  };
+};
+
 export default function App() {
-  const { 
-    currentUser, 
-    userFinancialSummary, 
-    updateUserSummary, 
-    userActions, 
-    updateActionStatus, 
-    saveGovernedAction,
+  const {
+    currentUser,
+    updateUserSummary,
+    updateActionStatus,
     isTourOpen,
     startTour,
     completeTour
   } = useAuth();
 
   const {
+    tenants,
     currentTenant,
     currentTenantId,
-    executeTenantAction,
-    updateTenantSummary
+    executeTenantAction
   } = useTenant();
 
   const [currentTab, setCurrentTab] = useState<string>('overview');
-  const [summary, setSummary] = useState<CompanyFinancialSummary>(currentTenant.summary || INITIAL_COMPANY_SUMMARY);
-  const [indicators, setIndicators] = useState<FinancialHealthIndicator[]>(currentTenant.healthIndicators || INITIAL_HEALTH_INDICATORS);
-  const [invoices, setInvoices] = useState<InvoiceItem[]>(currentTenant.invoices || INITIAL_INVOICES);
-  const [riskSignals, setRiskSignals] = useState<RiskSignal[]>(currentTenant.riskSignals || INITIAL_RISK_SIGNALS);
-  const [governedActions, setGovernedActions] = useState<GovernedAction[]>(currentTenant.governedActions || INITIAL_GOVERNED_ACTIONS);
-  const [cashForecast, setCashForecast] = useState<CashForecastPoint[]>(() =>
-    GENERATE_TENANT_CASH_FORECAST(currentTenant.summary || INITIAL_COMPANY_SUMMARY)
+  const [tenantLedgers, setTenantLedgers] = useState<Record<string, TenantLedgerState>>(() => ({
+    [currentTenant.id]: buildTenantLedgerSnapshot(currentTenant, tenants)
+  }));
+
+  const activeTenantIdRef = useRef<string>(currentTenantId);
+  activeTenantIdRef.current = currentTenantId;
+  const previousTenantIdRef = useRef<string>(currentTenant.id);
+  const fetchSeqRef = useRef<number>(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  const activeLedger = useMemo(
+    () => enforceTenantLedger(tenantLedgers[currentTenant.id], currentTenant, tenants),
+    [tenantLedgers, currentTenant, tenants]
   );
+
+  const effectiveSummary = activeLedger.summary;
+  const effectiveIndicators = activeLedger.indicators;
+  const effectiveInvoices = activeLedger.invoices;
+  const effectiveRiskSignals = activeLedger.riskSignals;
+  const effectiveGovernedActions = activeLedger.governedActions;
+  const effectiveCashForecast = activeLedger.cashForecast;
 
   const [selectedIndicator, setSelectedIndicator] = useState<FinancialHealthIndicator | null>(null);
   const [selectedAction, setSelectedAction] = useState<GovernedAction | null>(null);
@@ -83,6 +315,7 @@ export default function App() {
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [isExportReportOpen, setIsExportReportOpen] = useState<boolean>(false);
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'info' } | null>(null);
+  const [pendingAgentQuery, setPendingAgentQuery] = useState<string | null>(null);
 
   // Global Keyboard Shortcuts for rapid navigation & modal control
   useEffect(() => {
@@ -169,42 +402,85 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isShortcutsOpen, isExportReportOpen, selectedIndicator, selectedAction, isPitchDeckOpen, isCreateTenantOpen, isManageTenantOpen]);
 
-  // Sync state dynamically when currentTenant changes (switching workspaces)
+  // Isolate tenant ledger & cancel stale modals/requests whenever currentTenant changes
   useEffect(() => {
-    if (currentTenant) {
-      setSummary(currentTenant.summary);
-      setIndicators(currentTenant.healthIndicators);
-      setInvoices(currentTenant.invoices);
-      setRiskSignals(currentTenant.riskSignals);
-      setGovernedActions(currentTenant.governedActions);
-      setCashForecast(GENERATE_TENANT_CASH_FORECAST(currentTenant.summary));
-    }
-  }, [currentTenant.id, currentTenant.summary.healthScore, currentTenant.summary.cashBalance]);
+    const isSwitchingTenant = previousTenantIdRef.current !== currentTenant.id;
+    previousTenantIdRef.current = currentTenant.id;
 
-  // Fetch live state from backend API if running (only applies to primary Nova backend ledger)
-  const refreshData = async () => {
-    if (currentTenantId !== 'tenant_nova') {
+    if (isSwitchingTenant) {
+      abortControllerRef.current?.abort();
+      abortControllerRef.current = null;
+      fetchSeqRef.current += 1;
+      setSelectedIndicator(null);
+      setSelectedAction(null);
+      setIsRefreshing(false);
+    }
+
+    const snapshot = buildTenantLedgerSnapshot(currentTenant, tenants);
+    setTenantLedgers(prev => ({
+      ...prev,
+      [currentTenant.id]: snapshot
+    }));
+  }, [
+    currentTenant.id,
+    currentTenant.summary,
+    currentTenant.healthIndicators,
+    currentTenant.invoices,
+    currentTenant.riskSignals,
+    currentTenant.governedActions,
+    tenants
+  ]);
+
+  // Fetch live state from backend API with AbortController, monotonic sequence token, and strict tenant-bound filtering
+  const refreshData = useCallback(async (explicitTenantId?: string | unknown) => {
+    const requestedTenantId =
+      typeof explicitTenantId === 'string' && explicitTenantId.length > 0
+        ? explicitTenantId
+        : activeTenantIdRef.current;
+
+    const targetTenant = tenants.find(t => t.id === requestedTenantId);
+    if (!targetTenant) return;
+
+    // Abort any earlier in-flight refresh before starting a new cycle
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const requestSeq = ++fetchSeqRef.current;
+
+    if (requestedTenantId !== 'tenant_nova') {
       setIsRefreshing(true);
-      setSummary(currentTenant.summary);
-      setIndicators(currentTenant.healthIndicators);
-      setInvoices(currentTenant.invoices);
-      setRiskSignals(currentTenant.riskSignals);
-      setGovernedActions(currentTenant.governedActions);
-      setCashForecast(GENERATE_TENANT_CASH_FORECAST(currentTenant.summary));
-      setTimeout(() => setIsRefreshing(false), 250);
+      const isolatedSnapshot = buildTenantLedgerSnapshot(targetTenant, tenants);
+      setTenantLedgers(prev => ({
+        ...prev,
+        [requestedTenantId]: isolatedSnapshot
+      }));
+      setTimeout(() => {
+        if (fetchSeqRef.current === requestSeq && activeTenantIdRef.current === requestedTenantId) {
+          setIsRefreshing(false);
+        }
+      }, 200);
       return;
     }
 
+    const isStaleRequest = () =>
+      controller.signal.aborted ||
+      activeTenantIdRef.current !== requestedTenantId ||
+      fetchSeqRef.current !== requestSeq;
+
     setIsRefreshing(true);
     try {
+      const tenantQuery = `?tenantId=${encodeURIComponent(requestedTenantId)}`;
+      const fetchOpts: RequestInit = { signal: controller.signal };
       const [sumRes, indRes, invRes, cashRes, riskRes, auditRes] = await Promise.all([
-        fetch('/api/financial-summary'),
-        fetch('/api/indicators'),
-        fetch('/api/invoices'),
-        fetch('/api/cashflow-forecast'),
-        fetch('/api/risk-matrix'),
-        fetch('/api/agent/audit-log')
+        fetch(`/api/financial-summary${tenantQuery}`, fetchOpts),
+        fetch(`/api/indicators${tenantQuery}`, fetchOpts),
+        fetch(`/api/invoices${tenantQuery}`, fetchOpts),
+        fetch(`/api/cashflow-forecast${tenantQuery}`, fetchOpts),
+        fetch(`/api/risk-matrix${tenantQuery}`, fetchOpts),
+        fetch(`/api/agent/audit-log${tenantQuery}`, fetchOpts)
       ]);
+
+      if (isStaleRequest()) return;
 
       const safeJson = async (res: Response) => {
         const ct = res.headers.get('content-type');
@@ -227,27 +503,89 @@ export default function App() {
         auditRes.ok ? safeJson(auditRes) : null
       ]);
 
-      if (sumData?.summary) {
-        setSummary(sumData.summary);
-        if (currentUser) updateUserSummary(sumData.summary);
+      if (isStaleRequest()) return;
+
+      const filteredSummary = filterSummaryForTenant(
+        sumData?.summary,
+        targetTenant,
+        sumData?.tenantId
+      );
+      const filteredIndicators = filterIndicatorsForTenant(
+        indData?.indicators,
+        targetTenant,
+        tenants,
+        indData?.tenantId
+      );
+      const filteredInvoices = filterInvoicesForTenant(
+        invData?.invoices,
+        targetTenant,
+        tenants,
+        invData?.tenantId
+      );
+      const filteredSignals = filterRiskSignalsForTenant(
+        riskData?.signals,
+        targetTenant,
+        tenants,
+        riskData?.tenantId
+      );
+      const filteredActions = filterActionsForTenant(
+        auditData?.actions,
+        targetTenant,
+        tenants,
+        auditData?.tenantId
+      );
+      const filteredCashForecast =
+        cashData &&
+        (!cashData.tenantId || cashData.tenantId === requestedTenantId) &&
+        Array.isArray(cashData.points) &&
+        cashData.points.length > 0
+          ? (cashData.points as CashForecastPoint[])
+          : GENERATE_TENANT_CASH_FORECAST(filteredSummary);
+
+      const nextLedger: TenantLedgerState = {
+        tenantId: requestedTenantId,
+        summary: filteredSummary,
+        indicators: filteredIndicators,
+        invoices: filteredInvoices,
+        riskSignals: filteredSignals,
+        governedActions: filteredActions,
+        cashForecast: filteredCashForecast,
+        lastSyncedAt: Date.now()
+      };
+
+      setTenantLedgers(prev => ({
+        ...prev,
+        [requestedTenantId]: nextLedger
+      }));
+
+      if (
+        currentUser &&
+        requestedTenantId === 'tenant_nova' &&
+        filteredSummary.companyName === targetTenant.summary.companyName &&
+        !isStaleRequest()
+      ) {
+        updateUserSummary(filteredSummary);
       }
-      if (indData?.indicators) setIndicators(indData.indicators);
-      if (invData?.invoices) setInvoices(invData.invoices);
-      if (cashData?.points) setCashForecast(cashData.points);
-      if (riskData?.signals) setRiskSignals(riskData.signals);
-      if (auditData?.actions) setGovernedActions(auditData.actions);
     } catch (err) {
+      if ((err as Error)?.name === 'AbortError') {
+        return;
+      }
       console.warn("Backend sync note (using Firestore/in-memory deterministic fallback):", err);
     } finally {
-      setIsRefreshing(false);
+      if (fetchSeqRef.current === requestSeq) {
+        setIsRefreshing(false);
+      }
     }
-  };
+  }, [tenants, currentUser, updateUserSummary]);
 
   useEffect(() => {
     if (currentTenantId === 'tenant_nova') {
-      refreshData();
+      void refreshData('tenant_nova');
     }
-  }, [currentTenantId]);
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, [currentTenantId, refreshData]);
 
   const showNotification = (message: string, type: 'success' | 'info' = 'success') => {
     setNotification({ message, type });
@@ -256,48 +594,88 @@ export default function App() {
 
   // Agent query redirect helper
   const handleAskAgent = (query: string) => {
+    const clean = query.trim();
+    if (clean) {
+      setPendingAgentQuery(clean);
+    }
     setCurrentTab('agent_studio');
   };
 
   // Authorize Governed Decision
   const handleAuthorizeAction = async (actionId: string, decision: 'approved' | 'rejected', notes?: string) => {
-    try {
-      const res = await fetch('/api/agent/action-execute', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actionId, decision, notes })
-      });
+    const requestedTenantId = currentTenantId;
+    const targetTenant = tenants.find(t => t.id === requestedTenantId);
+    const seqAtStart = fetchSeqRef.current;
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.updatedSummary) {
-          setSummary(data.updatedSummary);
-          if (currentUser) updateUserSummary(data.updatedSummary);
+    if (requestedTenantId === 'tenant_nova' && targetTenant) {
+      const actionAbort = new AbortController();
+      try {
+        const res = await fetch(`/api/agent/action-execute?tenantId=${encodeURIComponent(requestedTenantId)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tenantId: requestedTenantId, actionId, decision, notes }),
+          signal: actionAbort.signal
+        });
+
+        if (
+          res.ok &&
+          activeTenantIdRef.current === requestedTenantId &&
+          fetchSeqRef.current === seqAtStart
+        ) {
+          const data = await res.json();
+          if (data.updatedSummary && (!data.tenantId || data.tenantId === requestedTenantId)) {
+            const safeSummary = filterSummaryForTenant(
+              data.updatedSummary,
+              targetTenant,
+              data.tenantId
+            );
+            setTenantLedgers(prev => {
+              const existing = enforceTenantLedger(prev[requestedTenantId], targetTenant, tenants);
+              return {
+                ...prev,
+                [requestedTenantId]: {
+                  ...existing,
+                  summary: safeSummary,
+                  lastSyncedAt: Date.now()
+                }
+              };
+            });
+            if (currentUser && safeSummary.companyName === targetTenant.summary.companyName) {
+              updateUserSummary(safeSummary);
+            }
+          }
+        }
+      } catch (e) {
+        if ((e as Error)?.name !== 'AbortError') {
+          console.warn("Action execution fallback:", e);
         }
       }
-    } catch (e) {
-      console.warn("Action execution fallback:", e);
     }
 
-    // Persist in tenant context and Firestore
-    await executeTenantAction(actionId, decision, notes);
+    // Persist in tenant context and Firestore only if still on the same tenant context
+    if (activeTenantIdRef.current === requestedTenantId) {
+      await executeTenantAction(actionId, decision, notes);
 
-    if (currentUser) {
-      await updateActionStatus(actionId, decision, notes);
-    }
+      if (currentUser) {
+        await updateActionStatus(actionId, decision, notes);
+      }
 
-    if (decision === 'approved') {
-      showNotification(`Governed Decision Authorized for ${currentTenant.name}!`, "success");
-    } else {
-      showNotification("Action dismissed.", "info");
+      if (decision === 'approved') {
+        showNotification(`Governed Decision Authorized for ${targetTenant?.name || currentTenant.name}!`, "success");
+      } else {
+        showNotification("Action dismissed.", "info");
+      }
     }
   };
 
   // Direct Invoice Action
   const handleExecuteInvoiceAction = (invoice: InvoiceItem, actionType: string) => {
+    if (invoice.tenantId && invoice.tenantId !== currentTenant.id) return;
+
     if (actionType === 'trede_discount') {
       const tredeAction: GovernedAction = {
         id: `act-${Date.now()}`,
+        tenantId: currentTenant.id,
         title: `TReDS Invoice Discounting for ${invoice.customerName}`,
         description: `Submit ${invoice.formattedAmount} invoice (${invoice.invoiceNumber}) to TReDS auction exchange for 8.2% p.a. cash acceleration.`,
         category: 'Liquidity',
@@ -312,6 +690,7 @@ export default function App() {
     } else if (actionType === 'draft_notice') {
       const noticeAction: GovernedAction = {
         id: `act-${Date.now()}`,
+        tenantId: currentTenant.id,
         title: `Statutory MSME Demand Notice: ${invoice.customerName}`,
         description: `Dispatch formal notice claiming ${invoice.formattedAmount} overdue for ${invoice.overdueDays} days with 1.5% penal clause under MSMED Act.`,
         category: 'Receivables',
@@ -326,6 +705,7 @@ export default function App() {
     } else if (actionType === 'offer_discount') {
       const rebateAction: GovernedAction = {
         id: `act-${Date.now()}`,
+        tenantId: currentTenant.id,
         title: `Early Payment Incentive to ${invoice.customerName}`,
         description: `Transmit dynamic 1.25% prompt settlement link for ${invoice.formattedAmount} payable within 72 hours.`,
         category: 'Working Capital',
@@ -341,11 +721,21 @@ export default function App() {
   };
 
   const indicatorCounts = {
-    total: indicators.length,
-    green: indicators.filter(i => i.status === 'green').length,
-    orange: indicators.filter(i => i.status === 'orange').length,
-    red: indicators.filter(i => i.status === 'red').length
+    total: effectiveIndicators.length,
+    green: effectiveIndicators.filter(i => i.status === 'green').length,
+    orange: effectiveIndicators.filter(i => i.status === 'orange').length,
+    red: effectiveIndicators.filter(i => i.status === 'red').length
   };
+
+  const scopedSelectedIndicator =
+    selectedIndicator && (!selectedIndicator.tenantId || selectedIndicator.tenantId === currentTenant.id)
+      ? selectedIndicator
+      : null;
+
+  const scopedSelectedAction =
+    selectedAction && (!selectedAction.tenantId || selectedAction.tenantId === currentTenant.id)
+      ? selectedAction
+      : null;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col selection:bg-blue-100 selection:text-blue-900">
@@ -354,9 +744,9 @@ export default function App() {
       <Header
         currentTab={currentTab}
         onSelectTab={setCurrentTab}
-        summary={summary}
+        summary={effectiveSummary}
         indicatorCounts={indicatorCounts}
-        onRefreshData={refreshData}
+        onRefreshData={() => refreshData()}
         isRefreshing={isRefreshing}
         onOpenAgentModal={() => setCurrentTab('agent_studio')}
         onOpenPitchDeck={() => setCurrentTab('demo_walkthrough')}
@@ -378,10 +768,10 @@ export default function App() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {currentTab === 'overview' && (
           <ExecutiveOverview
-            summary={summary}
-            indicators={indicators}
-            governedActions={governedActions}
-            invoices={invoices}
+            summary={effectiveSummary}
+            indicators={effectiveIndicators}
+            governedActions={effectiveGovernedActions}
+            invoices={effectiveInvoices}
             onNavigateTab={setCurrentTab}
             onAskAgent={handleAskAgent}
             onSelectIndicator={setSelectedIndicator}
@@ -393,7 +783,7 @@ export default function App() {
 
         {currentTab === 'health_indicators' && (
           <FinancialHealthView
-            indicators={indicators}
+            indicators={effectiveIndicators}
             onSelectIndicator={setSelectedIndicator}
             onAskAgent={handleAskAgent}
           />
@@ -401,7 +791,7 @@ export default function App() {
 
         {currentTab === 'receivables' && (
           <InvoicesReceivablesView
-            invoices={invoices}
+            invoices={effectiveInvoices}
             onAskAgent={handleAskAgent}
             onExecuteInvoiceAction={handleExecuteInvoiceAction}
           />
@@ -409,18 +799,20 @@ export default function App() {
 
         {currentTab === 'cashflow' && (
           <CashFlowForecastView
-            forecastPoints={cashForecast}
+            forecastPoints={effectiveCashForecast}
             onAskAgent={handleAskAgent}
           />
         )}
 
         {currentTab === 'risks' && (
           <RiskSignalsView
-            riskSignals={riskSignals}
+            riskSignals={effectiveRiskSignals}
             onAskAgent={handleAskAgent}
             onMitigateRisk={(risk) => {
+              if (risk.tenantId && risk.tenantId !== currentTenant.id) return;
               const act: GovernedAction = {
                 id: `act-${Date.now()}`,
+                tenantId: currentTenant.id,
                 title: `Mitigate: ${risk.title}`,
                 description: risk.mitigationStrategy,
                 category: 'Liquidity',
@@ -442,6 +834,7 @@ export default function App() {
             onApplyPrescription={(prescription) => {
               const act: GovernedAction = {
                 id: `act-${Date.now()}`,
+                tenantId: currentTenant.id,
                 title: 'What-If Simulation Counter-Measure',
                 description: prescription,
                 category: 'Working Capital',
@@ -459,10 +852,12 @@ export default function App() {
 
         {currentTab === 'agent_studio' && (
           <AgentStudioView
-            summary={summary}
-            governedActions={governedActions}
+            summary={effectiveSummary}
+            governedActions={effectiveGovernedActions}
             onAuthorizeAction={handleAuthorizeAction}
             onNavigateTab={setCurrentTab}
+            initialQuery={pendingAgentQuery}
+            onConsumeInitialQuery={() => setPendingAgentQuery(null)}
           />
         )}
 
@@ -475,14 +870,14 @@ export default function App() {
 
       {/* Indicator Detail Modal */}
       <IndicatorDetailModal
-        indicator={selectedIndicator}
+        indicator={scopedSelectedIndicator}
         onClose={() => setSelectedIndicator(null)}
         onAskAgent={handleAskAgent}
       />
 
       {/* Action Approval Modal */}
       <ActionApprovalModal
-        action={selectedAction}
+        action={scopedSelectedAction}
         onClose={() => setSelectedAction(null)}
         onAuthorize={handleAuthorizeAction}
       />
@@ -526,10 +921,10 @@ export default function App() {
       <ExportReportModal
         isOpen={isExportReportOpen}
         onClose={() => setIsExportReportOpen(false)}
-        summary={summary}
-        indicators={indicators}
-        invoices={invoices}
-        governedActions={governedActions}
+        summary={effectiveSummary}
+        indicators={effectiveIndicators}
+        invoices={effectiveInvoices}
+        governedActions={effectiveGovernedActions}
         tenant={currentTenant}
       />
 

@@ -36,7 +36,7 @@ class SyntheticDataGenerator:
     def __init__(self, seed: int = 2026):
         self.seed = seed
         random.seed(seed)
-        self.ref_date = datetime(2026, 9, 2)
+        self.ref_date = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
 
     def _build_invoices(self, prefix: str, customer_specs: list, start_idx: int = 101):
         """Generates a realistic set of invoices with calibrated risk probabilities and aging."""

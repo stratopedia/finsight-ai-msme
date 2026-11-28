@@ -70,7 +70,7 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'risks', label: 'Risk Signals', icon: AlertTriangle, shortcutKey: 'S', badgeCount: `${indicatorCounts.red + indicatorCounts.orange}` },
     { id: 'simulator', label: 'What-If Simulator', icon: Sliders, shortcutKey: 'W', badge: null },
     { id: 'agent_studio', label: 'AI CFO Decision Studio', icon: Bot, shortcutKey: 'A', highlight: true },
-    { id: 'demo_walkthrough', label: 'Demo Walkthrough & Script', icon: Presentation, shortcutKey: 'D', badgeCount: '2 Decks' }
+    { id: 'demo_walkthrough', label: 'Demo Walkthrough & Script', icon: Presentation, shortcutKey: 'D', badgeCount: '3 Decks' }
   ];
 
   return (
@@ -96,7 +96,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <span className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-pulse"></span>
                     Decision OS
                   </span>
-                  <span className="text-[10px] font-bold text-amber-800 bg-amber-50/90 border border-amber-200 px-2 py-0.5 rounded-full shadow-2xs">
+                  <span className="hidden text-[10px] font-bold text-amber-800 bg-amber-50/90 border border-amber-200 px-2 py-0.5 rounded-full shadow-2xs">
                     🛡️ Simulated Ledger
                   </span>
                 </div>
@@ -170,7 +170,7 @@ export const Header: React.FC<HeaderProps> = ({
               {/* Pitch Script & Deck Walkthrough */}
               <button
                 onClick={() => onSelectTab('demo_walkthrough')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shadow-2xs transition-all cursor-pointer group ${
+                className={`hidden items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold shadow-2xs transition-all cursor-pointer group ${
                   currentTab === 'demo_walkthrough'
                     ? 'bg-indigo-600 text-white border border-indigo-700'
                     : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200/80'

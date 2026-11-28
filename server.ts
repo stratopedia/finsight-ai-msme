@@ -78,10 +78,27 @@ async function startServer() {
     });
   });
 
+  const isPrimaryNovaRequest = (req: express.Request): string | null => {
+    const requested = typeof req.query.tenantId === "string" ? req.query.tenantId.trim() : "";
+    if (requested && requested !== "tenant_nova") {
+      return requested;
+    }
+    return null;
+  };
+
   // 2. Financial Summary
   app.get("/api/financial-summary", (req, res) => {
+    const mismatchTenant = isPrimaryNovaRequest(req);
+    if (mismatchTenant) {
+      return res.status(403).json({
+        error: `Tenant mismatch: backend summary is scoped to tenant_nova, received ${mismatchTenant}`,
+        tenantId: mismatchTenant,
+        summary: null
+      });
+    }
     res.json({
-      summary: companySummary,
+      tenantId: "tenant_nova",
+      summary: { ...companySummary, tenantId: "tenant_nova" },
       kpis: {
         healthScore: companySummary.healthScore,
         cashBalance: companySummary.formattedCashBalance,
@@ -95,8 +112,16 @@ async function startServer() {
 
   // 3. Health Indicators (Green / Orange / Red)
   app.get("/api/indicators", (req, res) => {
+    const mismatchTenant = isPrimaryNovaRequest(req);
+    if (mismatchTenant) {
+      return res.status(403).json({
+        error: `Tenant mismatch: backend indicators are scoped to tenant_nova, received ${mismatchTenant}`,
+        tenantId: mismatchTenant,
+        indicators: []
+      });
+    }
     const { status, category } = req.query;
-    let filtered = [...healthIndicators];
+    let filtered = healthIndicators.map(item => ({ ...item, tenantId: "tenant_nova" }));
 
     if (status && (status === 'green' || status === 'orange' || status === 'red')) {
       filtered = filtered.filter(item => item.status === status);
@@ -113,6 +138,7 @@ async function startServer() {
     };
 
     res.json({
+      tenantId: "tenant_nova",
       indicators: filtered,
       counts,
       lastEvaluated: new Date().toISOString()
@@ -121,11 +147,20 @@ async function startServer() {
 
   // 4. Invoices & Aging
   app.get("/api/invoices", (req, res) => {
+    const mismatchTenant = isPrimaryNovaRequest(req);
+    if (mismatchTenant) {
+      return res.status(403).json({
+        error: `Tenant mismatch: backend invoices are scoped to tenant_nova, received ${mismatchTenant}`,
+        tenantId: mismatchTenant,
+        invoices: []
+      });
+    }
     const totalOutstanding = invoices.reduce((acc, inv) => acc + (inv.status !== 'paid' ? inv.amount : 0), 0);
     const overdueTotal = invoices.reduce((acc, inv) => acc + (inv.overdueDays > 0 ? inv.amount : 0), 0);
     
     res.json({
-      invoices,
+      tenantId: "tenant_nova",
+      invoices: invoices.map(inv => ({ ...inv, tenantId: "tenant_nova" })),
       totalOutstanding,
       overdueTotal,
       agingDistribution: {
@@ -139,12 +174,21 @@ async function startServer() {
 
   // 5. Cash Flow Forecast
   app.get("/api/cashflow-forecast", (req, res) => {
+    const mismatchTenant = isPrimaryNovaRequest(req);
+    if (mismatchTenant) {
+      return res.status(403).json({
+        error: `Tenant mismatch: backend forecast is scoped to tenant_nova, received ${mismatchTenant}`,
+        tenantId: mismatchTenant,
+        points: []
+      });
+    }
     const delay = Number(req.query.delay) || 0;
     const priceHike = Number(req.query.priceHike) || 0;
     const capex = Number(req.query.capex) || 0;
 
     const points = GENERATE_CASH_FORECAST(delay, priceHike, capex);
     res.json({
+      tenantId: "tenant_nova",
       points,
       baselineEndingCash: points[points.length - 1].baselineCash,
       simulatedEndingCash: points[points.length - 1].simulatedCash,
@@ -154,9 +198,18 @@ async function startServer() {
 
   // 6. Risk Signals & Exposure
   app.get("/api/risk-matrix", (req, res) => {
+    const mismatchTenant = isPrimaryNovaRequest(req);
+    if (mismatchTenant) {
+      return res.status(403).json({
+        error: `Tenant mismatch: backend risk matrix is scoped to tenant_nova, received ${mismatchTenant}`,
+        tenantId: mismatchTenant,
+        signals: []
+      });
+    }
     const totalExposure = riskSignals.reduce((acc, r) => acc + r.exposureAmount, 0);
     res.json({
-      signals: riskSignals,
+      tenantId: "tenant_nova",
+      signals: riskSignals.map(s => ({ ...s, tenantId: "tenant_nova" })),
       totalExposure,
       criticalCount: riskSignals.filter(r => r.status === 'red').length,
       warningCount: riskSignals.filter(r => r.status === 'orange').length
@@ -239,42 +292,60 @@ async function startServer() {
 
   // 8. AI Agent Decision Chat Endpoint
   app.post("/api/agent/chat", async (req, res) => {
-    const { prompt, conversationHistory = [] } = req.body;
+    const { prompt, tenantContext } = req.body || {};
     const query = String(prompt || "").trim();
 
     if (!query) {
       return res.status(400).json({ error: "Prompt is required" });
     }
 
+    const activeSummary = tenantContext?.summary || companySummary;
+    const activeIndicators = Array.isArray(tenantContext?.indicators) ? tenantContext.indicators : healthIndicators;
+    const activeInvoices = Array.isArray(tenantContext?.invoices) ? tenantContext.invoices : invoices;
+    const activeActions = Array.isArray(tenantContext?.governedActions) ? tenantContext.governedActions : governedActions;
+
+    const greenInds = activeIndicators.filter((i: any) => i.status === "green");
+    const orangeInds = activeIndicators.filter((i: any) => i.status === "orange");
+    const redInds = activeIndicators.filter((i: any) => i.status === "red");
+    const topOverdue = [...activeInvoices]
+      .filter((inv: any) => inv.overdueDays > 0)
+      .sort((a: any, b: any) => Number(b.amount || 0) - Number(a.amount || 0))[0];
+    const topPendingAction = activeActions.find((a: any) => a.status === "pending_approval") || activeActions[0];
+
     // Try Gemini API if available with resilient model fallback
     const genAI = getGenAI();
     let geminiResponseText: string | null = null;
     let reasoningSteps: string[] = [
-      "Accessing synthetic financial model state (simulated demo dataset)...",
-      "Analyzing 9 active financial health indicators (Green: 4, Orange: 3, Red: 2)...",
-      "Correlating overdue receivables (₹14.5L) against 30-day projected cash flow curve..."
+      `Accessing synthetic financial ledger for ${activeSummary.companyName}...`,
+      `Analyzing ${activeIndicators.length} health indicators (Green: ${greenInds.length}, Orange: ${orangeInds.length}, Red: ${redInds.length})...`,
+      `Correlating overdue receivables (${activeSummary.formattedOverdueReceivables}) against 30-day projected cash (${activeSummary.formatted30DayCash})...`
     ];
 
     if (genAI && getNormalizedGeminiKey()) {
       const systemPrompt = `You are FinSight AI, the autonomous Governed AI CFO and Financial Decision Intelligence agent for MSMEs.
 [DISCLAIMER: All financial figures, metrics, and company names are strictly synthetic demo simulation data. This is not real-time or live data.]
-Current Company Context:
-- Name: Nova Dynamics Industrial Components Pvt Ltd (Simulated Demo Entity)
-- Industry: Light Industrial Engineering & Components (Simulated)
-- Financial Health Score: 86 / 100
-- Cash Balance: ₹42.5L
-- 30-Day Cash Projection: ₹70.1L
-- Total Receivables: ₹62.0L
-- Overdue Receivables (>60 days): ₹14.5L (Critical Red Indicator)
-- Days Sales Outstanding (DSO): 68 Days (Orange Indicator, benchmark ≤45 days)
-- Anchor Customer Concentration: Vortex Dynamics Automotive Ltd holds ₹24.0L with 49-day overdue pattern.
+CRITICAL: Answer ONLY about the active entity below. Never reference any other company name or numbers from another entity.
+
+Active Company Context:
+- Name: ${activeSummary.companyName}
+- Industry: ${activeSummary.industry}
+- Financial Health Score: ${activeSummary.healthScore} / 100 (${activeSummary.riskLevel} Risk)
+- Cash Balance: ${activeSummary.formattedCashBalance} (${activeSummary.runwayDays} Days Runway)
+- 30-Day Cash Projection: ${activeSummary.formatted30DayCash}
+- Total Receivables: ${activeSummary.formattedTotalReceivables}
+- Overdue Receivables: ${activeSummary.formattedOverdueReceivables}
+- Days Sales Outstanding (DSO): ${activeSummary.dso} Days (benchmark <= 45 days)
+- Critical Red Indicators: ${redInds.map((i: any) => `${i.title} (${i.formattedValue})`).join("; ") || "None"}
+- Warning Orange Indicators: ${orangeInds.map((i: any) => `${i.title} (${i.formattedValue})`).join("; ") || "None"}
+- Top Overdue Invoice: ${topOverdue ? `${topOverdue.customerName} (${topOverdue.formattedAmount}, ${topOverdue.overdueDays}d overdue)` : "None"}
+- Top Governed Action: ${topPendingAction ? `${topPendingAction.title} (${topPendingAction.formattedCashImpact})` : "None"}
 
 Health Indicator Rule:
 - Green: It is good.
 - Orange: It needs attention.
 - Red: Critical needs immediate attention.
 
-Respond with structured, highly authoritative, concise financial decision intelligence. Include clear root cause analysis, quantitative impacts in Lakhs (₹L), and 1 actionable governed step with estimated cash impact.`;
+Respond with structured, highly authoritative, concise financial decision intelligence. Include clear root cause analysis, quantitative impacts, and 1 actionable governed step with estimated cash impact.`;
 
       // Candidate models according to platform specifications
       const candidateModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
@@ -324,42 +395,16 @@ Respond with structured, highly authoritative, concise financial decision intell
 
     if (!finalAnswer) {
       const qLower = query.toLowerCase();
-      
-      if (qLower.includes("why is my cash-flow") || qLower.includes("risk profile") || qLower.includes("changing")) {
-        finalAnswer = `**Automated Financial Reasoning (Simulated Dataset):**\n\nOverdue receivables of **₹14.5L** out of total outstanding **₹62.0L** are currently the main drivers in Nova Dynamics Industrial Components Pvt Ltd's synthetic profile.\n\n### Key Findings:\n1. **Overdue Receivables (Red Indicator):** ₹14.5L is delayed beyond 60 days across synthetic accounts (Vortex Dynamics Automotive Ltd: ₹9.80L, AeroFluidics Motion Systems Ltd: ₹4.70L).\n2. **DSO Stretch (Orange Indicator):** Days Sales Outstanding has drifted from 48 days in April to **68 days** today, tying up ₹18.2L in avoidable working capital.\n3. **Operating Cash Buffer (Green Indicator):** Operating cash reserves remain healthy at **₹42.5L** with a 69-day runway and robust 2.85x DSCR debt coverage.`;
-        
-        proposedAction = {
-          id: `act-${Date.now()}`,
-          title: "Execute TReDS Invoice Discounting for Vortex Dynamics",
-          description: "Discount invoice INV-2026-089 (₹9.80L) on the TReDS institutional exchange at 8.2% p.a. to release ₹9.55L instant liquidity.",
-          category: "Liquidity",
-          estimatedCashImpact: 955000,
-          formattedCashImpact: "+₹9.55L Liquid Cash",
-          urgency: "Immediate",
-          status: "pending_approval",
-          riskReduction: "Instantly eliminates 67.5% of overdue receivables and secures 30-day cash cushion.",
-          timestamp: "Just now"
-        };
-      } else if (qLower.includes("simulate") || qLower.includes("delay") || qLower.includes("vortex") || qLower.includes("apex")) {
-        finalAnswer = `**What-If Simulation Result (Vortex Dynamics ₹14.5L Delay - Simulated):**\n\n- **Projected Cash Impact:** Minimum liquidity drops from **₹42.5L** to **₹28.0L** by Day 25.\n- **Health Score Shift:** Declines from **86/100 (Low Risk)** to **64/100 (Moderate Risk)**.\n- **Cash Runway:** Shortens by 23 operational days.\n\n**Agent Prescription:** Do not absorb this delay on balance sheet. Authorize TReDS discounting or initiate early payment rebate for PulseDrive Transmissions (₹14.2L) to offset the timing gap.`;
-        
-        proposedAction = {
-          id: `act-${Date.now()}`,
-          title: "Dispatch Dynamic 1.25% Prompt Payment Offer",
-          description: "Offer ₹17,750 cash discount to PulseDrive Transmissions for settlement within 72 hours.",
-          category: "Working Capital",
-          estimatedCashImpact: 1402250,
-          formattedCashImpact: "+₹14.02L Inflow",
-          urgency: "Within 48h",
-          status: "pending_approval",
-          riskReduction: "Recovers liquidity gap created by delayed synthetic Tier-1 automotive customer.",
-          timestamp: "Just now"
-        };
-      } else if (qLower.includes("health") || qLower.includes("indicator") || qLower.includes("status")) {
-        finalAnswer = `**Financial Health Indicator Matrix (Simulated Dataset):**\n\n- 🟢 **Green (Good - 4 Metrics):** Cash Runway (69d), DSCR (2.85x), Quick Ratio (1.48x), Gross Profit Margin (29.4%).\n- 🟠 **Orange (Needs Attention - 3 Metrics):** Days Sales Outstanding (68d), Supplier Concentration (48.5%), Cash Conversion Cycle (56d).\n- 🔴 **Red (Critical Attention - 2 Metrics):** Overdue Receivables > 60d (₹14.5L), Single Client Default Risk (Vortex Dynamics 38.7%).\n\nOverall health score sits at **86/100**, driven by strong balance sheet solvency but tempered by receivables velocity.`;
+
+      if (qLower.includes("health") || qLower.includes("indicator") || qLower.includes("status") || qLower.includes("red")) {
+        finalAnswer = `**Financial Health Indicator Matrix — ${activeSummary.companyName}:**\n\n- 🟢 **Green (${greenInds.length}):** ${greenInds.map((i: any) => `${i.title} (${i.formattedValue})`).join(", ") || "None"}\n- 🟠 **Orange (${orangeInds.length}):** ${orangeInds.map((i: any) => `${i.title} (${i.formattedValue})`).join(", ") || "None"}\n- 🔴 **Red (${redInds.length}):** ${redInds.map((i: any) => `${i.title} (${i.formattedValue})`).join(", ") || "None"}\n\nOverall health score is **${activeSummary.healthScore}/100 (${activeSummary.riskLevel} Risk)** with **${activeSummary.runwayDays} days** runway.`;
+        proposedAction = topPendingAction || null;
       } else {
-        finalAnswer = `**Decision Intelligence Analysis for Nova Dynamics Industrial Components Pvt Ltd (Simulated):**\n\nBased on synthetic scenario telemetry, your enterprise maintains a solid cash foundation (**₹42.5L**) with strong **2.85x DSCR** debt service safety. However, the critical vulnerability lies in **₹14.5L in overdue receivables** and single customer concentration with Vortex Dynamics Automotive Ltd.\n\n**Immediate Recommendations:**\n1. Approve governed TReDS invoice factoring to release ₹9.55L.\n2. Apply credit limit cap of ₹15L on Vortex Dynamics.\n3. Implement 1.25% early discount rebate for incoming receivables.`;
+        finalAnswer = `**Decision Intelligence Analysis for ${activeSummary.companyName}:**\n\nOperating cash stands at **${activeSummary.formattedCashBalance}** (**${activeSummary.runwayDays} days runway**, 30-day projection **${activeSummary.formatted30DayCash}**). Overdue receivables total **${activeSummary.formattedOverdueReceivables}** out of **${activeSummary.formattedTotalReceivables}** AR (DSO: **${activeSummary.dso} days**).\n\n${activeSummary.aiCfoSummary || ""}${topPendingAction ? `\n\n**Recommended Priority:** ${topPendingAction.title} (${topPendingAction.formattedCashImpact}).` : ""}`;
+        proposedAction = topPendingAction || null;
       }
+    } else if (topPendingAction) {
+      proposedAction = topPendingAction;
     }
 
     res.json({
@@ -371,13 +416,13 @@ Respond with structured, highly authoritative, concise financial decision intell
       toolInvocations: [
         {
           toolName: "FinancialHealthEvaluator",
-          description: "Evaluated 9 deterministic indicators against MSME benchmarks",
-          resultSummary: "4 Green (Good), 3 Orange (Needs Attention), 2 Red (Critical)"
+          description: `Evaluated ${activeIndicators.length} deterministic indicators for ${activeSummary.companyName}`,
+          resultSummary: `${greenInds.length} Green, ${orangeInds.length} Orange, ${redInds.length} Red`
         },
         {
           toolName: "ReceivablesRiskScanner",
-          description: "Scanned 6 active customer accounts and aging distributions",
-          resultSummary: "₹14.5L overdue >60d flagged as Primary Liquidity Constraint"
+          description: `Scanned ${activeInvoices.length} customer invoices for ${activeSummary.companyName}`,
+          resultSummary: `${activeSummary.formattedOverdueReceivables} overdue across DSO ${activeSummary.dso}d`
         }
       ],
       proposedAction
@@ -394,12 +439,19 @@ Respond with structured, highly authoritative, concise financial decision intell
     }
 
     const {
+      tenantId,
       summary = companySummary,
       indicators = healthIndicators,
       governedActions: reqActions = governedActions,
       invoices: reqInvoices = invoices,
       currency = "INR"
     } = req.body || {};
+
+    if (!summary || !summary.companyName) {
+      return res.status(400).json({
+        error: "Missing active entity financial summary."
+      });
+    }
 
     const isUsd = currency === "USD";
     const fx = 83.0;
@@ -423,6 +475,7 @@ Respond with structured, highly authoritative, concise financial decision intell
     const overdueInvs = (reqInvoices || []).filter((inv: any) => inv.overdueDays > 0);
 
     const contextPayload = {
+      tenantId: tenantId || "primary",
       companyName: summary.companyName,
       industry: summary.industry,
       currency,
@@ -451,11 +504,11 @@ Respond with structured, highly authoritative, concise financial decision intell
     try {
       const response = await genAI.models.generateContent({
         model: "gemini-4-hydrogen",
-        contents: `Summarize this MSME's current financial health into exactly 3 concise executive bullet points:\n${JSON.stringify(contextPayload, null, 2)}`,
+        contents: `Summarize ONLY ${summary.companyName}'s current financial health into exactly 3 concise executive bullet points:\n${JSON.stringify(contextPayload, null, 2)}`,
         config: {
           systemInstruction:
-            "You are an executive CFO intelligence engine. Produce a sharp, grounded financial health summary using ONLY the provided figures and currency. " +
-            "Return JSON with a 1-sentence 'headline' and an array 'bullets' of EXACTLY 3 items: " +
+            `You are an executive CFO intelligence engine summarizing ${summary.companyName}. Produce a sharp, grounded financial health summary using ONLY the provided figures, customer names, and currency for ${summary.companyName}. Never mention any other company. ` +
+            "Return JSON with a 1-sentence 'headline' naming the company and an array 'bullets' of EXACTLY 3 items: " +
             "(1) Liquidity & Runway posture, (2) Primary Risk / Receivables bottleneck, and (3) Highest-impact immediate priority. " +
             "Each bullet's 'point' must be 1 concise sentence (16 to 28 words), specific with numbers, and free of fluff. " +
             "Set 'sentiment' strictly to 'positive', 'warning', or 'critical'.",
@@ -514,6 +567,8 @@ Respond with structured, highly authoritative, concise financial decision intell
       }));
 
       return res.json({
+        tenantId: tenantId || null,
+        companyName: summary.companyName,
         headline: String(parsed.headline || "").trim(),
         bullets: normalizedBullets,
         model: "gemini-4-hydrogen",
@@ -550,7 +605,7 @@ Respond with structured, highly authoritative, concise financial decision intell
     if (!target) {
       target = {
         id: actionId || `act-${Date.now()}`,
-        title: "TReDS Invoice Discounting for Apex Auto",
+        title: "TReDS Invoice Discounting for Vortex Dynamics",
         description: "Submitted for automated institutional bidding.",
         category: "Liquidity",
         estimatedCashImpact: 955000,
@@ -591,16 +646,26 @@ Respond with structured, highly authoritative, concise financial decision intell
 
     res.json({
       success: true,
-      action: target,
-      updatedSummary: companySummary,
+      tenantId: "tenant_nova",
+      action: { ...target, tenantId: "tenant_nova" },
+      updatedSummary: { ...companySummary, tenantId: "tenant_nova" },
       auditTimestamp: new Date().toISOString()
     });
   });
 
   // 10. Audit Log
   app.get("/api/agent/audit-log", (req, res) => {
+    const mismatchTenant = isPrimaryNovaRequest(req);
+    if (mismatchTenant) {
+      return res.status(403).json({
+        error: `Tenant mismatch: backend audit log is scoped to tenant_nova, received ${mismatchTenant}`,
+        tenantId: mismatchTenant,
+        actions: []
+      });
+    }
     res.json({
-      actions: governedActions,
+      tenantId: "tenant_nova",
+      actions: governedActions.map(a => ({ ...a, tenantId: "tenant_nova" })),
       totalExecuted: governedActions.filter(a => a.status === 'executed').length,
       totalPending: governedActions.filter(a => a.status === 'pending_approval').length
     });

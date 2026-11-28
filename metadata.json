@@ -1,6 +1,6 @@
 {
   "name": "FinSight AI - Financial Decision Intelligence",
   "description": "See the risk. Simulate the future. Make the decision. Financial Decision Intelligence and rich agent experience for MSMEs with real-time financial health indicators, predictive cash flow forecasting, risk scoring, and what-if simulation.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

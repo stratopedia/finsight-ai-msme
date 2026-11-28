@@ -158,7 +158,7 @@ export const DemoWalkthroughPage: React.FC<DemoWalkthroughPageProps> = ({
 
       {/* 3. Deck Selector Tabs */}
       <div className="flex flex-col sm:flex-row gap-3">
-        {SLIDE_DECKS.map((deck) => {
+        {SLIDE_DECKS.map((deck, idx) => {
           const isSelected = deck.id === selectedDeckId;
           return (
             <button
@@ -174,7 +174,7 @@ export const DemoWalkthroughPage: React.FC<DemoWalkthroughPageProps> = ({
                 <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
                   isSelected ? 'bg-indigo-500/30 text-indigo-300 border border-indigo-400/30' : 'bg-slate-100 text-slate-600'
                 }`}>
-                  Deck {deck.id === 'deck-cfo-product' ? '01' : '02'}
+                  Deck {String(idx + 1).padStart(2, '0')}
                 </span>
                 <span className={`text-xs font-mono flex items-center gap-1 ${isSelected ? 'text-slate-300' : 'text-slate-500'}`}>
                   <Clock className="w-3 h-3" />

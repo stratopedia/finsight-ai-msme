@@ -55,12 +55,19 @@ export const AIExecutiveSummaryWidget: React.FC<AIExecutiveSummaryWidgetProps> =
   const [error, setError] = useState<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
-  const cacheKey = `${tenantId}:${currency}:${summary.healthScore}:${summary.cashBalance}:${summary.overdueReceivables}:${governedActions.filter(a => a.status === 'pending_approval').length}`;
+  const latestCacheKeyRef = useRef<string>('');
+
+  const cacheKey = `${tenantId}:${summary.companyName}:${currency}:${summary.healthScore}:${summary.cashBalance}:${summary.totalReceivables}:${summary.overdueReceivables}:${summary.runwayDays}:${summary.dso}:${governedActions.filter(a => a.status === 'pending_approval').length}`;
+  latestCacheKeyRef.current = cacheKey;
 
   const fetchExecutiveSummary = useCallback(
     async (forceRefresh: boolean = false) => {
-      if (!forceRefresh && summaryCache.has(cacheKey)) {
-        setData(summaryCache.get(cacheKey)!);
+      const requestCacheKey = cacheKey;
+      const expectedTenantId = tenantId;
+      const expectedCompanyName = summary.companyName;
+
+      if (!forceRefresh && summaryCache.has(requestCacheKey)) {
+        setData(summaryCache.get(requestCacheKey)!);
         setError(null);
         setIsLoading(false);
         return;
@@ -72,6 +79,7 @@ export const AIExecutiveSummaryWidget: React.FC<AIExecutiveSummaryWidgetProps> =
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
+      setData(null);
       setIsLoading(true);
       setError(null);
 
@@ -81,6 +89,7 @@ export const AIExecutiveSummaryWidget: React.FC<AIExecutiveSummaryWidgetProps> =
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
+            tenantId: expectedTenantId,
             summary,
             indicators,
             governedActions,
@@ -101,6 +110,16 @@ export const AIExecutiveSummaryWidget: React.FC<AIExecutiveSummaryWidgetProps> =
           throw new Error('The AI model returned an empty summary. Please try again.');
         }
 
+        // Reject any out-of-order or mismatched-entity response
+        if (
+          controller.signal.aborted ||
+          latestCacheKeyRef.current !== requestCacheKey ||
+          (payload.tenantId && payload.tenantId !== expectedTenantId) ||
+          (payload.companyName && payload.companyName !== expectedCompanyName)
+        ) {
+          return;
+        }
+
         const result: ExecutiveSummaryResponse = {
           headline: payload.headline || '',
           bullets: payload.bullets.slice(0, 3),
@@ -108,18 +127,18 @@ export const AIExecutiveSummaryWidget: React.FC<AIExecutiveSummaryWidgetProps> =
           generatedAt: payload.generatedAt || new Date().toISOString()
         };
 
-        summaryCache.set(cacheKey, result);
+        summaryCache.set(requestCacheKey, result);
         setData(result);
       } catch (err: any) {
-        if (err?.name === 'AbortError') return;
+        if (err?.name === 'AbortError' || latestCacheKeyRef.current !== requestCacheKey) return;
         setError(err?.message || 'Failed to load AI Executive Summary.');
       } finally {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && latestCacheKeyRef.current === requestCacheKey) {
           setIsLoading(false);
         }
       }
     },
-    [cacheKey, summary, indicators, governedActions, invoices, currency]
+    [cacheKey, tenantId, summary, indicators, governedActions, invoices, currency]
   );
 
   useEffect(() => {

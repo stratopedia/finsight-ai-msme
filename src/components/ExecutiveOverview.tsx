@@ -18,8 +18,11 @@ import {
   Download,
   FileSpreadsheet,
   Calendar,
-  Layers
+  Layers,
+  Mic,
+  MicOff
 } from 'lucide-react';
+import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { CompanyFinancialSummary, FinancialHealthIndicator, GovernedAction, AuditActivityItem, InvoiceItem } from '../types';
 import { useCurrency } from '../contexts/CurrencyContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -61,6 +64,26 @@ export const ExecutiveOverview: React.FC<ExecutiveOverviewProps> = ({
   const { currentTenant } = useTenant();
   const [isExported, setIsExported] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [agentQuery, setAgentQuery] = useState('');
+  const [handsFreeAutoAsk, setHandsFreeAutoAsk] = useState(true);
+
+  const {
+    isSupported: isSpeechSupported,
+    isListening: isVoiceListening,
+    interimTranscript,
+    error: speechError,
+    toggleListening: toggleVoiceListening,
+    stopListening: stopVoiceListening,
+    clearError: clearSpeechError
+  } = useSpeechRecognition({
+    onFinalTranscript: (transcript) => {
+      if (handsFreeAutoAsk) {
+        onAskAgent(transcript);
+        return;
+      }
+      setAgentQuery((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+    }
+  });
 
   const canApprove = can('approve_actions');
   const roleConfig = ROLES[currentRole];
@@ -85,6 +108,18 @@ export const ExecutiveOverview: React.FC<ExecutiveOverviewProps> = ({
   };
 
   const pendingActions = governedActions.filter(a => a.status === 'pending_approval');
+
+  const topOverdueInvoice = [...effectiveInvoices]
+    .filter(inv => inv.overdueDays > 0)
+    .sort((a, b) => b.amount - a.amount)[0];
+  const delayCustomerName = topOverdueInvoice?.customerName || 'our top overdue customer';
+  const delayAmountText = topOverdueInvoice
+    ? formatCompact(topOverdueInvoice.amount)
+    : formatCompact(summary.overdueReceivables);
+  const topPendingAction = pendingActions[0];
+  const unlockTargetText = topPendingAction
+    ? formatCompact(topPendingAction.estimatedCashImpact)
+    : formatCompact(Math.max(500000, Math.round(summary.overdueReceivables * 0.4)));
 
   const handleDownloadCSV = () => {
     try {
@@ -513,6 +548,7 @@ export const ExecutiveOverview: React.FC<ExecutiveOverviewProps> = ({
 
       {/* AI Executive Summary Widget (LLM 3-Bullet Synthesis) */}
       <AIExecutiveSummaryWidget
+        key={currentTenant?.id || 'nova'}
         tenantId={currentTenant?.id || 'nova'}
         summary={summary}
         indicators={indicators}
@@ -536,20 +572,105 @@ export const ExecutiveOverview: React.FC<ExecutiveOverviewProps> = ({
             </span>
           </div>
 
-          {/* Interactive Question / Prompt Box */}
-          <div className="relative">
-            <div className="w-full bg-slate-50/80 border border-slate-200 rounded-lg p-3.5 text-slate-800 text-sm font-medium flex items-center justify-between shadow-inner">
-              <span className="flex items-center gap-2 text-slate-800">
-                <span className="text-blue-600 font-bold">Query:</span> Why is my cash-flow risk profile changing?
-              </span>
-              <button
-                onClick={() => onAskAgent("Why is my cash-flow risk profile changing?")}
-                className="text-xs font-bold text-blue-700 bg-blue-100 hover:bg-blue-200 px-3 py-1.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer"
-              >
-                <span>Ask Agent</span>
-                <Send className="w-3 h-3" />
-              </button>
-            </div>
+          {/* Interactive Question / Prompt Box with Voice-to-Text */}
+          <div className="space-y-2">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (isVoiceListening) stopVoiceListening();
+                const finalQuery = (agentQuery || interimTranscript || 'Why is my cash-flow risk profile changing?').trim();
+                onAskAgent(finalQuery);
+              }}
+              className={`w-full bg-slate-50/80 border rounded-lg p-2 sm:p-2.5 text-slate-800 text-sm font-medium flex flex-col sm:flex-row sm:items-center gap-2 shadow-inner transition-colors ${
+                isVoiceListening ? 'border-rose-300 bg-rose-50/30 ring-2 ring-rose-100' : 'border-slate-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 flex-1 min-w-0 px-1.5">
+                <span className="text-blue-600 font-bold text-xs sm:text-sm shrink-0">Query:</span>
+                <input
+                  id="overview-ask-agent-input"
+                  type="text"
+                  value={isVoiceListening && interimTranscript ? `${agentQuery ? `${agentQuery} ` : ''}${interimTranscript}` : agentQuery}
+                  onChange={(e) => {
+                    if (speechError) clearSpeechError();
+                    setAgentQuery(e.target.value);
+                  }}
+                  placeholder={isVoiceListening ? 'Listening — speak your financial query...' : 'Why is my cash-flow risk profile changing?'}
+                  aria-label="Ask Agent financial query"
+                  className="w-full bg-transparent text-slate-800 placeholder:text-slate-500 text-xs sm:text-sm focus:outline-hidden"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0 justify-end">
+                <button
+                  type="button"
+                  id="overview-handsfree-toggle"
+                  onClick={() => setHandsFreeAutoAsk((prev) => !prev)}
+                  title={handsFreeAutoAsk ? 'Hands-free auto-send is ON: speaking automatically submits your query' : 'Hands-free auto-send is OFF: speaking populates the field for review'}
+                  className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap border ${
+                    handsFreeAutoAsk
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {handsFreeAutoAsk ? 'Hands-free: On' : 'Hands-free: Off'}
+                </button>
+
+                <button
+                  type="button"
+                  id="overview-voice-input-btn"
+                  onClick={toggleVoiceListening}
+                  disabled={!isSpeechSupported}
+                  aria-pressed={isVoiceListening}
+                  title={
+                    !isSpeechSupported
+                      ? 'Voice input is not supported in this browser'
+                      : isVoiceListening
+                      ? 'Stop voice input'
+                      : 'Speak your financial query (Web Speech API)'
+                  }
+                  className={`px-2.5 py-1.5 rounded-md text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
+                    isVoiceListening
+                      ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
+                      : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
+                  }`}
+                >
+                  {isVoiceListening ? (
+                    <>
+                      <MicOff className="w-3.5 h-3.5" />
+                      <span>Listening...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-3.5 h-3.5 text-blue-600" />
+                      <span>Voice</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="submit"
+                  id="overview-ask-agent-submit"
+                  className="text-xs font-bold text-blue-700 bg-blue-100 hover:bg-blue-200 px-3 py-1.5 rounded-md transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <span>Ask Agent</span>
+                  <Send className="w-3 h-3" />
+                </button>
+              </div>
+            </form>
+
+            {speechError && (
+              <p className="text-xs text-rose-600 flex items-center justify-between gap-2 px-1" role="alert">
+                <span>{speechError}</span>
+                <button
+                  type="button"
+                  onClick={clearSpeechError}
+                  className="text-[11px] font-semibold underline hover:text-rose-800 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </p>
+            )}
           </div>
 
           {/* Automated Financial Reasoning Blue Border Callout from Screenshot */}
@@ -571,26 +692,38 @@ export const ExecutiveOverview: React.FC<ExecutiveOverviewProps> = ({
             <motion.button
               whileHover={{ scale: 1.03, y: -1 }}
               whileTap={{ scale: 0.97 }}
-              onClick={() => onAskAgent(convertText("What happens if Apex Auto delays ₹14.5L by another 30 days?"))}
+              onClick={() =>
+                onAskAgent(
+                  `For ${summary.companyName}, what happens if ${delayCustomerName} delays ${delayAmountText} by another 30 days?`
+                )
+              }
               className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-full transition-colors cursor-pointer border border-slate-200"
             >
-              {convertText("📊 Simulate 30d delay on ₹14.5L overdue")}
+              {`📊 Simulate 30d delay on ${delayAmountText} overdue`}
             </motion.button>
             <motion.button
               whileHover={{ scale: 1.03, y: -1 }}
               whileTap={{ scale: 0.97 }}
-              onClick={() => onAskAgent("List all critical Red financial health indicators and remedies.")}
+              onClick={() =>
+                onAskAgent(
+                  `List all critical Red financial health indicators and remedies for ${summary.companyName}.`
+                )
+              }
               className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-full transition-colors cursor-pointer border border-slate-200"
             >
-              🔴 Review Critical Red Indicators
+              🔴 Review Critical Red Indicators ({redCount})
             </motion.button>
             <motion.button
               whileHover={{ scale: 1.03, y: -1 }}
               whileTap={{ scale: 0.97 }}
-              onClick={() => onAskAgent(convertText("How can I optimize our working capital to unlock ₹20L cash?"))}
+              onClick={() =>
+                onAskAgent(
+                  `How can ${summary.companyName} optimize working capital to unlock ${unlockTargetText} liquid cash?`
+                )
+              }
               className="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-full transition-colors cursor-pointer border border-slate-200"
             >
-              {convertText("⚡ Optimize Working Capital Cycle (unlock ₹20L)")}
+              {`⚡ Optimize Working Capital (unlock ${unlockTargetText})`}
             </motion.button>
           </div>
         </div>

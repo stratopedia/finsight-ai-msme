@@ -15,6 +15,14 @@ import {
   GovernedAction 
 } from '../types';
 import syntheticData from './syntheticDataset.json';
+import {
+  getForecastDateStr,
+  getNextMonthName,
+  normalizeForecastDates,
+  normalizeIndicatorDates,
+  normalizeInvoiceDates,
+  normalizeRiskSignalDates
+} from '../utils/dateAnchor';
 
 const FALLBACK_COMPANY_SUMMARY: CompanyFinancialSummary = {
   companyName: "Nova Dynamics Industrial Components Pvt Ltd",
@@ -53,7 +61,7 @@ const FALLBACK_COMPANY_SUMMARY: CompanyFinancialSummary = {
 export const INITIAL_COMPANY_SUMMARY: CompanyFinancialSummary = 
   (syntheticData?.nova?.summary as unknown as CompanyFinancialSummary) || FALLBACK_COMPANY_SUMMARY;
 
-export const INITIAL_HEALTH_INDICATORS: FinancialHealthIndicator[] = [
+const RAW_HEALTH_INDICATORS: FinancialHealthIndicator[] = [
   // GREEN (GOOD)
   {
     id: "ind-1",
@@ -286,60 +294,60 @@ export const INITIAL_HEALTH_INDICATORS: FinancialHealthIndicator[] = [
   {
     id: "ind-8",
     code: "REC-08",
-    title: "Overdue Receivables > 60 Days Aging",
+    title: "Overdue Receivables & > 60 Days Aging",
     category: "receivables",
     status: "red",
-    currentValue: 1450000,
-    formattedValue: "₹14.5L",
-    benchmarkValue: 500000,
-    formattedBenchmark: "Threshold < ₹5.0L",
+    currentValue: 7390000,
+    formattedValue: "₹73.90L",
+    benchmarkValue: 1500000,
+    formattedBenchmark: "Threshold < ₹15.0L",
     unit: "INR",
-    description: "Total value of invoiced dues that have crossed 60 days past agreed contractual payment date.",
-    statusSummary: "CRITICAL: ₹14.5L locked in overdue accounts, representing 23.4% of total outstanding receivables.",
-    rootCause: "Synthetic accounts (Vortex Dynamics Auto, AeroFluidics Motion Systems) delayed past 60d.",
-    suggestedAction: "Execute TReDS invoice discounting for ₹10.5L immediately and issue formal legal notices for ₹4.0L.",
+    description: "Total value of unpaid overdue invoices across all aging buckets, including >60d delinquent accounts.",
+    statusSummary: "CRITICAL: ₹73.90L overdue across 13 invoices (46.0% of ₹1.61 Cr total AR), including ₹10.90L aged >60 days.",
+    rootCause: "Synthetic accounts (Vortex Dynamics ₹24.00L, Titan Heavy ₹6.20L, AeroFluidics ₹7.80L) delaying scheduled settlements.",
+    suggestedAction: "Execute TReDS invoice discounting for Vortex Dynamics (₹9.80L) and issue statutory notices for >60d accounts.",
     impactScore: 98,
-    formula: "Sum of all unpaid invoices with (Today - Due Date) > 60 days",
+    formula: "Sum of all unpaid overdue invoices past contractual due date",
     lastCalculated: "Just now",
     trend: [
-      { period: "Apr", value: 420000, status: "green", benchmark: 500000 },
-      { period: "May", value: 680000, status: "orange", benchmark: 500000 },
-      { period: "Jun", value: 920000, status: "orange", benchmark: 500000 },
-      { period: "Jul", value: 1150000, status: "red", benchmark: 500000 },
-      { period: "Aug", value: 1320000, status: "red", benchmark: 500000 },
-      { period: "Sep", value: 1450000, status: "red", benchmark: 500000 }
+      { period: "Apr", value: 2420000, status: "orange", benchmark: 1500000 },
+      { period: "May", value: 3680000, status: "orange", benchmark: 1500000 },
+      { period: "Jun", value: 4920000, status: "red", benchmark: 1500000 },
+      { period: "Jul", value: 5850000, status: "red", benchmark: 1500000 },
+      { period: "Aug", value: 6620000, status: "red", benchmark: 1500000 },
+      { period: "Sep", value: 7390000, status: "red", benchmark: 1500000 }
     ],
     guidelines: {
-      green: "< ₹5.0L: Normal operational friction (<8% of AR)",
-      orange: "₹5.0L - ₹10.0L: Elevated liquidity drag (8% - 16% of AR)",
-      red: "> ₹10.0L: CRITICAL working capital blockage (>16% of AR)"
+      green: "< ₹15.0L: Normal operational friction (<10% of AR)",
+      orange: "₹15.0L - ₹35.0L: Elevated liquidity drag (10% - 22% of AR)",
+      red: "> ₹35.0L: CRITICAL working capital blockage (>22% of AR)"
     }
   },
   {
     id: "ind-9",
     code: "CCON-09",
-    title: "Client Concentration & Default Exposure",
+    title: "Overdue Concentration & Default Exposure",
     category: "receivables",
     status: "red",
-    currentValue: 38.7,
-    formattedValue: "38.7%",
+    currentValue: 32.5,
+    formattedValue: "32.5%",
     benchmarkValue: 20.0,
     formattedBenchmark: "Target < 20.0%",
     unit: "%",
-    description: "Revenue & receivables exposure concentrated in a single anchor customer (Vortex Dynamics Automotive Ltd).",
-    statusSummary: "CRITICAL: Vortex Dynamics represents ₹24.0L of receivables and has delayed last 2 scheduled payments.",
+    description: "Share of overdue receivables concentrated in single anchor customer (Vortex Dynamics Automotive Ltd).",
+    statusSummary: "CRITICAL: Vortex Dynamics holds ₹24.00L across 3 overdue invoices (32.5% of overdue AR).",
     rootCause: "High dependence on single synthetic automotive assembly line contract.",
     suggestedAction: "Institute credit insurance protection on Vortex orders and cap forward open credit at ₹15L.",
     impactScore: 94,
-    formula: "(Receivables from Single Largest Client ÷ Total Receivables) × 100",
+    formula: "(Overdue Receivables from Largest Client ÷ Total Overdue Receivables) × 100",
     lastCalculated: "Just now",
     trend: [
-      { period: "Apr", value: 24.5, status: "orange", benchmark: 20 },
-      { period: "May", value: 27.8, status: "orange", benchmark: 20 },
-      { period: "Jun", value: 31.2, status: "orange", benchmark: 20 },
-      { period: "Jul", value: 35.0, status: "red", benchmark: 20 },
-      { period: "Aug", value: 37.4, status: "red", benchmark: 20 },
-      { period: "Sep", value: 38.7, status: "red", benchmark: 20 }
+      { period: "Apr", value: 21.5, status: "orange", benchmark: 20 },
+      { period: "May", value: 24.8, status: "orange", benchmark: 20 },
+      { period: "Jun", value: 27.2, status: "orange", benchmark: 20 },
+      { period: "Jul", value: 29.5, status: "orange", benchmark: 20 },
+      { period: "Aug", value: 31.1, status: "red", benchmark: 20 },
+      { period: "Sep", value: 32.5, status: "red", benchmark: 20 }
     ],
     guidelines: {
       green: "< 20.0%: Balanced customer portfolio risk",
@@ -348,6 +356,8 @@ export const INITIAL_HEALTH_INDICATORS: FinancialHealthIndicator[] = [
     }
   }
 ];
+
+export const INITIAL_HEALTH_INDICATORS: FinancialHealthIndicator[] = normalizeIndicatorDates(RAW_HEALTH_INDICATORS);
 
 const FALLBACK_INVOICES: InvoiceItem[] = [
   {
@@ -457,22 +467,23 @@ const FALLBACK_INVOICES: InvoiceItem[] = [
   }
 ];
 
-export const INITIAL_INVOICES: InvoiceItem[] = 
-  (syntheticData?.nova?.invoices as unknown as InvoiceItem[]) || FALLBACK_INVOICES;
+export const INITIAL_INVOICES: InvoiceItem[] = normalizeInvoiceDates(
+  (syntheticData?.nova?.invoices as unknown as InvoiceItem[]) || FALLBACK_INVOICES
+);
 
-export const INITIAL_RISK_SIGNALS: RiskSignal[] = [
+const RAW_RISK_SIGNALS: RiskSignal[] = [
   {
     id: "risk-1",
     title: "Overdue Receivables Working Capital Trap",
     category: "Receivables & Liquidity",
     status: "red",
-    exposureAmount: 1450000,
-    formattedExposure: "₹14.5L",
+    exposureAmount: 7390000,
+    formattedExposure: "₹73.90L",
     severityScore: 92,
     detectionDate: "2026-09-02",
-    triggerCondition: "Overdue invoices crossing 60 days exceed ₹10.0L threshold",
-    financialImpact: "Stretches cash conversion cycle by 21 days, forcing reliance on OD credit line.",
-    mitigationStrategy: "Execute TReDS invoice discounting for ₹10.5L and initiate strict credit hold on new dispatches.",
+    triggerCondition: "Total overdue invoices (₹73.90L, including ₹10.90L >60d) exceed threshold",
+    financialImpact: "Stretches cash conversion cycle by 21 days, tying up 46.0% of total ₹1.61 Cr receivables.",
+    mitigationStrategy: "Execute TReDS invoice discounting for Vortex Dynamics (₹9.80L) and issue statutory notices for >60d accounts.",
     automatedWorkflowAvailable: true
   },
   {
@@ -484,9 +495,9 @@ export const INITIAL_RISK_SIGNALS: RiskSignal[] = [
     formattedExposure: "₹24.0L",
     severityScore: 88,
     detectionDate: "2026-09-01",
-    triggerCondition: "Single client represents >35% of total receivables with deteriorating payment pattern",
-    financialImpact: "Single point of failure: A 60-day delay in Vortex Dynamics payments causes cash balance to drop below ₹15L.",
-    mitigationStrategy: "Cap open credit to ₹15L and mandate 30% advance on upcoming October production runs.",
+    triggerCondition: "Single client represents 32.5% of overdue receivables across 3 delayed invoices",
+    financialImpact: "Single point of failure: Further delay in Vortex Dynamics ₹24.0L overdue balance compresses liquid runway.",
+    mitigationStrategy: `Cap open credit to ₹15L and mandate 30% advance on upcoming ${getNextMonthName()} production runs.`,
     automatedWorkflowAvailable: true
   },
   {
@@ -532,6 +543,8 @@ export const INITIAL_RISK_SIGNALS: RiskSignal[] = [
     automatedWorkflowAvailable: false
   }
 ];
+
+export const INITIAL_RISK_SIGNALS: RiskSignal[] = normalizeRiskSignalDates(RAW_RISK_SIGNALS);
 
 export const INITIAL_GOVERNED_ACTIONS: GovernedAction[] = [
   {
@@ -581,43 +594,45 @@ export const GENERATE_CASH_FORECAST = (delayFactor = 0, priceHike = 0, capex = 0
   const rawForecast = syntheticData?.nova?.cashForecast;
   if (rawForecast && Array.isArray(rawForecast) && rawForecast.length > 0) {
     let runningSimCash = simCash;
-    return rawForecast.map((pt) => {
-      let simInflow = pt.inflow;
-      if (pt.day >= 15 && delayFactor > 0) {
-        simInflow = simInflow * (1 - (delayFactor / 100));
-      }
-      const simOutflow = pt.outflow * (1 + (priceHike / 100));
-      const simNet = simInflow - simOutflow;
-      runningSimCash += simNet;
+    return normalizeForecastDates(
+      rawForecast.map((pt) => {
+        let simInflow = pt.inflow;
+        if (pt.day >= 15 && delayFactor > 0) {
+          simInflow = simInflow * (1 - (delayFactor / 100));
+        }
+        const simOutflow = pt.outflow * (1 + (priceHike / 100));
+        const simNet = simInflow - simOutflow;
+        runningSimCash += simNet;
 
-      let status: 'green' | 'orange' | 'red' = 'green';
-      if (pt.projectedCash < 2500000) status = 'red';
-      else if (pt.projectedCash < 4000000) status = 'orange';
+        let status: 'green' | 'orange' | 'red' = 'green';
+        if (pt.projectedCash < 2500000) status = 'red';
+        else if (pt.projectedCash < 4000000) status = 'orange';
 
-      return {
-        day: pt.day,
-        dateStr: pt.dateStr,
-        label: pt.label,
-        projectedCash: pt.projectedCash,
-        baselineCash: pt.baselineCash,
-        simulatedCash: Math.round(runningSimCash),
-        inflow: pt.inflow,
-        outflow: pt.outflow,
-        netFlow: pt.netFlow,
-        eventTitle: pt.eventTitle || undefined,
-        riskStatus: status
-      };
-    });
+        return {
+          day: pt.day,
+          dateStr: pt.dateStr,
+          label: pt.label,
+          projectedCash: pt.projectedCash,
+          baselineCash: pt.baselineCash,
+          simulatedCash: Math.round(runningSimCash),
+          inflow: pt.inflow,
+          outflow: pt.outflow,
+          netFlow: pt.netFlow,
+          eventTitle: pt.eventTitle || undefined,
+          riskStatus: status
+        };
+      })
+    );
   }
 
   const dates = [
-    { day: 1, dateStr: "Sep 02", label: "Day 1", inflow: 150000, outflow: 80000, event: "Simulated Daily Operations" },
-    { day: 5, dateStr: "Sep 06", label: "Day 5", inflow: 420000, outflow: 310000, event: "Orion Partial Release" },
-    { day: 10, dateStr: "Sep 11", label: "Day 10", inflow: 1420000, outflow: 950000, event: "PulseDrive Settlement & Payroll Advance" },
-    { day: 15, dateStr: "Sep 16", label: "Day 15", inflow: 1850000, outflow: 1200000, event: "Orion Main Settlement" },
-    { day: 20, dateStr: "Sep 21", label: "Day 20", inflow: 780000, outflow: 650000, event: "Crestline Gear Settlement" },
-    { day: 25, dateStr: "Sep 26", label: "Day 25", inflow: 980000, outflow: 890000, event: "Vortex Expected Settlement" },
-    { day: 30, dateStr: "Oct 01", label: "Day 30", inflow: 1100000, outflow: 750000, event: "Simulated Month End Cycle" }
+    { day: 1, dateStr: getForecastDateStr(1), label: "Day 1", inflow: 150000, outflow: 80000, event: "Simulated Daily Operations" },
+    { day: 5, dateStr: getForecastDateStr(5), label: "Day 5", inflow: 420000, outflow: 310000, event: "Orion Partial Release" },
+    { day: 10, dateStr: getForecastDateStr(10), label: "Day 10", inflow: 1420000, outflow: 950000, event: "PulseDrive Settlement & Payroll Advance" },
+    { day: 15, dateStr: getForecastDateStr(15), label: "Day 15", inflow: 1850000, outflow: 1200000, event: "Orion Main Settlement" },
+    { day: 20, dateStr: getForecastDateStr(20), label: "Day 20", inflow: 780000, outflow: 650000, event: "Crestline Gear Settlement" },
+    { day: 25, dateStr: getForecastDateStr(25), label: "Day 25", inflow: 980000, outflow: 890000, event: "Vortex Expected Settlement" },
+    { day: 30, dateStr: getForecastDateStr(30), label: "Day 30", inflow: 1100000, outflow: 750000, event: "Simulated Month End Cycle" }
   ];
 
   dates.forEach((d) => {
@@ -666,13 +681,13 @@ export const GENERATE_TENANT_CASH_FORECAST = (
   const endCash = summary.projected30DayCash;
   const netDelta30d = endCash - startCash;
   const milestones = [
-    { day: 1, dateStr: 'Sep 02', label: 'Day 1', share: 0.0, event: 'Opening Operating Balance' },
-    { day: 5, dateStr: 'Sep 06', label: 'Day 5', share: 0.14, event: 'Vendor Raw Material Outflow' },
-    { day: 10, dateStr: 'Sep 11', label: 'Day 10', share: 0.28, event: 'Payroll & Statutory Deductions' },
-    { day: 15, dateStr: 'Sep 16', label: 'Day 15', share: 0.48, event: 'Mid-Month Receivables Settlement' },
-    { day: 20, dateStr: 'Sep 21', label: 'Day 20', share: 0.65, event: 'Utility, Logistics & Debt Service' },
-    { day: 25, dateStr: 'Sep 26', label: 'Day 25', share: 0.84, event: 'Key Account Collection Milestone' },
-    { day: 30, dateStr: 'Oct 01', label: 'Day 30', share: 1.0, event: '30-Day Ending Cash Position' }
+    { day: 1, dateStr: getForecastDateStr(1), label: 'Day 1', share: 0.0, event: 'Opening Operating Balance' },
+    { day: 5, dateStr: getForecastDateStr(5), label: 'Day 5', share: 0.14, event: 'Vendor Raw Material Outflow' },
+    { day: 10, dateStr: getForecastDateStr(10), label: 'Day 10', share: 0.28, event: 'Payroll & Statutory Deductions' },
+    { day: 15, dateStr: getForecastDateStr(15), label: 'Day 15', share: 0.48, event: 'Mid-Month Receivables Settlement' },
+    { day: 20, dateStr: getForecastDateStr(20), label: 'Day 20', share: 0.65, event: 'Utility, Logistics & Debt Service' },
+    { day: 25, dateStr: getForecastDateStr(25), label: 'Day 25', share: 0.84, event: 'Key Account Collection Milestone' },
+    { day: 30, dateStr: getForecastDateStr(30), label: 'Day 30', share: 1.0, event: '30-Day Ending Cash Position' }
   ];
 
   let prevCash = startCash;

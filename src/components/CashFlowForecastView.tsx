@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { 
   TrendingUp, 
   Calendar, 
@@ -35,6 +35,10 @@ export const CashFlowForecastView: React.FC<CashFlowForecastViewProps> = ({
   const [selectedPoint, setSelectedPoint] = useState<CashForecastPoint | null>(
     forecastPoints[forecastPoints.length - 1] || null
   );
+  useEffect(() => {
+    setSelectedPoint(forecastPoints[forecastPoints.length - 1] || null);
+    setHoveredPoint(null);
+  }, [forecastPoints]);
   const [hoveredPoint, setHoveredPoint] = useState<CashForecastPoint | null>(null);
   const [chartMode, setChartViewMode] = useState<ChartViewMode>('curve');
   const [txFilter, setTxFilter] = useState<TransactionFilter>('all');

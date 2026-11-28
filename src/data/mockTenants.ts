@@ -13,11 +13,12 @@ import {
   INITIAL_SOLARIS_ACTIVITIES
 } from './mockActivityData';
 import syntheticData from './syntheticDataset.json';
+import { normalizeTenantDates } from '../utils/dateAnchor';
 
 // ---------------------------------------------------------------------------
 // TENANT 1: Nova Dynamics Industrial Components Pvt Ltd (Baseline MSME)
 // ---------------------------------------------------------------------------
-export const TENANT_NOVA: Tenant = {
+export const TENANT_NOVA: Tenant = normalizeTenantDates({
   id: 'tenant_nova',
   name: 'Nova Dynamics Industrial Components Pvt Ltd',
   slug: 'nova-dynamics',
@@ -63,7 +64,7 @@ export const TENANT_NOVA: Tenant = {
   riskSignals: INITIAL_RISK_SIGNALS,
   governedActions: INITIAL_GOVERNED_ACTIONS,
   activityLogs: INITIAL_NOVA_ACTIVITIES
-};
+});
 
 // ---------------------------------------------------------------------------
 // TENANT 2: Zenith Precision Tech LLP (High-Growth Aerospace CNC & Robotics)
@@ -327,7 +328,7 @@ const ZENITH_ACTIONS: GovernedAction[] = [
   }
 ];
 
-export const TENANT_ZENITH: Tenant = {
+export const TENANT_ZENITH: Tenant = normalizeTenantDates({
   id: 'tenant_zenith',
   name: 'Zenith Precision Tech LLP',
   slug: 'zenith-precision',
@@ -364,7 +365,7 @@ export const TENANT_ZENITH: Tenant = {
   riskSignals: ZENITH_RISKS,
   governedActions: ZENITH_ACTIONS,
   activityLogs: INITIAL_ZENITH_ACTIVITIES
-};
+});
 
 // ---------------------------------------------------------------------------
 // TENANT 3: Aegis Agro-Tech Solutions (Stressed Seasonal Working Capital)
@@ -451,7 +452,7 @@ const AEGIS_HEALTH_INDICATORS: FinancialHealthIndicator[] = [
     formattedBenchmark: 'Target ≤ 45 Days',
     unit: 'Days',
     description: 'Average collection cycle across FMCG distributors and institutional buyers.',
-    statusSummary: 'Severe collection drag: 44 days over target, tying up ₹28.5L in overdue cash.',
+    statusSummary: 'Severe collection drag: 44 days over target, tying up ₹59.30L in overdue cash (72.7% of ₹81.60L total AR).',
     rootCause: 'Institutional buyer retail reconciliation disputes on returnable plastic crate pallets.',
     suggestedAction: 'Issue formal demand letters under Section 15 of MSMED Act (statutory 45-day rule).',
     impactScore: 94,
@@ -474,28 +475,28 @@ const AEGIS_HEALTH_INDICATORS: FinancialHealthIndicator[] = [
   {
     id: 'a-ind-3',
     code: 'CCON-09',
-    title: 'Client Concentration & Default Exposure',
+    title: 'Overdue Concentration & Default Exposure',
     category: 'receivables',
     status: 'red',
-    currentValue: 46.2,
-    formattedValue: '46.2%',
+    currentValue: 31.2,
+    formattedValue: '31.2%',
     benchmarkValue: 20.0,
     formattedBenchmark: 'Target < 20.0%',
     unit: '%',
-    description: 'Receivables concentration in top distributor (Bharat MegaMart Retail Ltd).',
-    statusSummary: 'Extreme default exposure: Bharat MegaMart owes ₹25.0L with 68-day aging.',
+    description: 'Overdue receivables concentration in top distributor (Bharat MegaMart Retail Ltd).',
+    statusSummary: 'Extreme default exposure: Bharat MegaMart owes ₹18.50L (31.2% of overdue AR) with 70-day aging.',
     rootCause: 'Single national retail distribution contract expanding without collateral or bank guarantees.',
-    suggestedAction: 'Halt further credit dispatches until 50% overdue balance (₹12.5L) is settled.',
+    suggestedAction: 'Halt further credit dispatches until 50% overdue balance (₹9.25L) is settled.',
     impactScore: 95,
-    formula: '(Receivables from Largest Client ÷ Total Receivables) × 100',
+    formula: '(Overdue from Largest Client ÷ Total Overdue Receivables) × 100',
     lastCalculated: '5 mins ago',
     trend: [
-      { period: 'Apr', value: 31, status: 'orange', benchmark: 20 },
-      { period: 'May', value: 36, status: 'orange', benchmark: 20 },
-      { period: 'Jun', value: 40, status: 'red', benchmark: 20 },
-      { period: 'Jul', value: 43, status: 'red', benchmark: 20 },
-      { period: 'Aug', value: 45, status: 'red', benchmark: 20 },
-      { period: 'Sep', value: 46.2, status: 'red', benchmark: 20 }
+      { period: 'Apr', value: 21, status: 'orange', benchmark: 20 },
+      { period: 'May', value: 24, status: 'orange', benchmark: 20 },
+      { period: 'Jun', value: 26, status: 'orange', benchmark: 20 },
+      { period: 'Jul', value: 28, status: 'orange', benchmark: 20 },
+      { period: 'Aug', value: 30, status: 'red', benchmark: 20 },
+      { period: 'Sep', value: 31.2, status: 'red', benchmark: 20 }
     ],
     guidelines: {
       green: '< 20.0%: Balanced risk',
@@ -603,13 +604,13 @@ const AEGIS_RISKS: RiskSignal[] = [
     title: 'Severe Working Capital Depletion (24 Days Runway)',
     category: 'Liquidity',
     status: 'red',
-    exposureAmount: 2850000,
-    formattedExposure: '₹28.5L Overdue Receivables',
+    exposureAmount: 5930000,
+    formattedExposure: '₹59.30L Overdue Receivables',
     severityScore: 96,
     detectionDate: '2026-09-03',
     triggerCondition: 'Operating cash reserves fallen below 30 days of payroll and refrigeration electricity.',
     financialImpact: 'Risk of facility power cut or payroll delay if ₹15L is not recovered by mid-month.',
-    mitigationStrategy: 'Execute multi-invoice TReDS discounting and formal demand notice to Bharat MegaMart.',
+    mitigationStrategy: 'Execute multi-invoice TReDS discounting and formal demand notice to Bharat MegaMart (₹18.50L).',
     automatedWorkflowAvailable: true
   }
 ];
@@ -641,7 +642,7 @@ const AEGIS_ACTIONS: GovernedAction[] = [
   }
 ];
 
-export const TENANT_AEGIS: Tenant = {
+export const TENANT_AEGIS: Tenant = normalizeTenantDates({
   id: 'tenant_aegis',
   name: 'Aegis Agro-Tech Solutions Pvt Ltd',
   slug: 'aegis-agrotech',
@@ -678,7 +679,7 @@ export const TENANT_AEGIS: Tenant = {
   riskSignals: AEGIS_RISKS,
   governedActions: AEGIS_ACTIONS,
   activityLogs: []
-};
+});
 
 // ---------------------------------------------------------------------------
 // TENANT 4: Vanguard Forging & Castings Pvt Ltd (CRITICAL Risk - Covenant & Liquidity Crunch)
@@ -1115,7 +1116,7 @@ const VANGUARD_ACTIONS: GovernedAction[] = [
   }
 ];
 
-export const TENANT_VANGUARD: Tenant = {
+export const TENANT_VANGUARD: Tenant = normalizeTenantDates({
   id: 'tenant_vanguard',
   name: 'Vanguard Forging & Castings Pvt Ltd',
   slug: 'vanguard-forging',
@@ -1152,7 +1153,7 @@ export const TENANT_VANGUARD: Tenant = {
   riskSignals: VANGUARD_RISKS,
   governedActions: VANGUARD_ACTIONS,
   activityLogs: INITIAL_VANGUARD_ACTIVITIES
-};
+});
 
 // ---------------------------------------------------------------------------
 // TENANT 5: Solaris MedTech Devices Pvt Ltd (CRITICAL Risk - Tender Freeze & FX Squeeze)
@@ -1490,6 +1491,23 @@ const SOLARIS_INVOICES: InvoiceItem[] = [
     probabilityOfDefault: 6,
     suggestedRemedy: 'Offer 1.5% early payment incentive for wire transfer within 72 hours.',
     actionAvailable: 'offer_discount'
+  },
+  {
+    id: 's-inv-505',
+    invoiceNumber: 'SMD-2026-122',
+    customerName: 'Fortis Clinical Labs Ltd',
+    customerTier: 'Strategic',
+    amount: 1950000,
+    formattedAmount: '₹19.50L',
+    issueDate: '2026-08-22',
+    dueDate: '2026-09-22',
+    overdueDays: 0,
+    agingBucket: 'Not Due',
+    status: 'current',
+    riskStatus: 'green',
+    predictedPaymentDate: '2026-09-21',
+    probabilityOfDefault: 3,
+    suggestedRemedy: 'Standard schedule monitoring; cleanroom consumable supply contract in good standing.'
   }
 ];
 
@@ -1589,7 +1607,7 @@ const SOLARIS_ACTIONS: GovernedAction[] = [
   }
 ];
 
-export const TENANT_SOLARIS: Tenant = {
+export const TENANT_SOLARIS: Tenant = normalizeTenantDates({
   id: 'tenant_solaris',
   name: 'Solaris MedTech Devices Pvt Ltd',
   slug: 'solaris-medtech',
@@ -1626,7 +1644,7 @@ export const TENANT_SOLARIS: Tenant = {
   riskSignals: SOLARIS_RISKS,
   governedActions: SOLARIS_ACTIONS,
   activityLogs: INITIAL_SOLARIS_ACTIVITIES
-};
+});
 
 export const INITIAL_TENANTS: Tenant[] = [
   TENANT_NOVA,

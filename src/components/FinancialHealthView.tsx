@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { FinancialHealthIndicator, HealthStatus, MetricCategory } from '../types';
 import { useCurrency } from '../contexts/CurrencyContext';
+import { IndicatorSparkline } from './IndicatorSparkline';
 
 interface FinancialHealthViewProps {
   indicators: FinancialHealthIndicator[];
@@ -29,7 +30,7 @@ export const FinancialHealthView: React.FC<FinancialHealthViewProps> = ({
   onSelectIndicator,
   onAskAgent
 }) => {
-  const { convertText, formatCompact } = useCurrency();
+  const { convertText } = useCurrency();
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<HealthStatus | 'all'>('all');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<MetricCategory | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -328,39 +329,8 @@ export const FinancialHealthView: React.FC<FinancialHealthViewProps> = ({
                 </div>
               </div>
 
-              {/* 6-Month Trend Miniature Bars */}
-              <div className="space-y-1 pt-1">
-                <div className="flex items-center justify-between text-[10px] text-slate-400 font-medium">
-                  <span>6-Month Trend</span>
-                  <span>
-                    {indicator.trend[indicator.trend.length - 1]?.period} Value:{' '}
-                    {indicator.unit === 'INR' 
-                      ? formatCompact(indicator.trend[indicator.trend.length - 1]?.value) 
-                      : indicator.trend[indicator.trend.length - 1]?.value}
-                  </span>
-                </div>
-                
-                <div className="flex items-end gap-1.5 h-7 pt-1">
-                  {indicator.trend.map((pt, idx) => {
-                    const maxVal = Math.max(...indicator.trend.map(t => t.value));
-                    const heightPercent = Math.max(20, Math.min(100, (pt.value / maxVal) * 100));
-                    const formattedPtVal = indicator.unit === 'INR' ? formatCompact(pt.value) : pt.value;
-                    
-                    return (
-                      <div key={idx} className="flex-1 flex flex-col items-center gap-1 group/bar">
-                        <div 
-                          className={`w-full rounded-xs transition-all ${
-                            pt.status === 'red' ? 'bg-rose-400' : pt.status === 'orange' ? 'bg-amber-400' : 'bg-emerald-400'
-                          }`}
-                          style={{ height: `${heightPercent}%` }}
-                          title={`${pt.period}: ${formattedPtVal}`}
-                        ></div>
-                        <span className="text-[9px] text-slate-400">{pt.period}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              {/* 6-Month MoM Trend Sparkline (Recharts) */}
+              <IndicatorSparkline indicator={indicator} />
 
               {/* Card Footer: Prescription & Action */}
               <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">

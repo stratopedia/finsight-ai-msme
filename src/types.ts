@@ -24,6 +24,7 @@ export interface TrendPoint {
 
 export interface FinancialHealthIndicator {
   id: string;
+  tenantId?: string;
   code: string;
   title: string;
   category: MetricCategory;
@@ -49,6 +50,7 @@ export interface FinancialHealthIndicator {
 }
 
 export interface CompanyFinancialSummary {
+  tenantId?: string;
   companyName: string;
   cin: string;
   industry: string;
@@ -84,6 +86,7 @@ export interface CompanyFinancialSummary {
 
 export interface InvoiceItem {
   id: string;
+  tenantId?: string;
   invoiceNumber: string;
   customerName: string;
   customerTier: 'Strategic' | 'Key Account' | 'Standard' | 'High Risk';
@@ -117,6 +120,7 @@ export interface CashForecastPoint {
 
 export interface RiskSignal {
   id: string;
+  tenantId?: string;
   title: string;
   category: string;
   status: HealthStatus;
@@ -132,6 +136,7 @@ export interface RiskSignal {
 
 export interface GovernedAction {
   id: string;
+  tenantId?: string;
   title: string;
   description: string;
   category: 'Receivables' | 'Payables' | 'Liquidity' | 'Working Capital';

@@ -19,8 +19,11 @@ import {
   ThumbsUp,
   ThumbsDown,
   Check,
-  Tag
+  Tag,
+  Mic,
+  MicOff
 } from 'lucide-react';
+import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { AgentChatMessage, GovernedAction, CompanyFinancialSummary, AgentFeedback } from '../types';
 import { useCurrency } from '../contexts/CurrencyContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -34,17 +37,21 @@ interface AgentStudioViewProps {
   governedActions: GovernedAction[];
   onAuthorizeAction: (actionId: string, decision: 'approved' | 'rejected', notes?: string) => void;
   onNavigateTab: (tabId: string) => void;
+  initialQuery?: string | null;
+  onConsumeInitialQuery?: () => void;
 }
 
 export const AgentStudioView: React.FC<AgentStudioViewProps> = ({
   summary,
   governedActions,
   onAuthorizeAction,
-  onNavigateTab
+  onNavigateTab,
+  initialQuery,
+  onConsumeInitialQuery
 }) => {
   const { convertText } = useCurrency();
   const { currentUser, userProfile } = useAuth();
-  const { currentTenantId } = useTenant();
+  const { currentTenant, currentTenantId } = useTenant();
   const buildInitialMessages = (
     tenantSummary: CompanyFinancialSummary,
     actions: GovernedAction[]
@@ -72,10 +79,11 @@ export const AgentStudioView: React.FC<AgentStudioViewProps> = ({
 
   useEffect(() => {
     setMessages(buildInitialMessages(summary, governedActions));
-  }, [currentTenantId]);
+  }, [currentTenantId, summary.companyName]);
 
   const [inputPrompt, setInputPrompt] = useState('');
   const [isThinking, setIsThinking] = useState(false);
+  const [handsFreeAutoSend, setHandsFreeAutoSend] = useState(true);
   const [expandedReasoning, setExpandedReasoning] = useState<Record<string, boolean>>({
     'msg-init-3': true
   });
@@ -83,6 +91,25 @@ export const AgentStudioView: React.FC<AgentStudioViewProps> = ({
   const [feedbackMap, setFeedbackMap] = useState<Record<string, AgentFeedback>>(() => getLocalCachedFeedback());
   const [allFeedbacks, setAllFeedbacks] = useState<AgentFeedback[]>(() => Object.values(getLocalCachedFeedback()));
   const [feedbackFilter, setFeedbackFilter] = useState<'all' | 'helpful' | 'unhelpful'>('all');
+
+  const {
+    isSupported: isSpeechSupported,
+    isListening: isVoiceListening,
+    interimTranscript,
+    error: speechError,
+    toggleListening: toggleVoiceListening,
+    stopListening: stopVoiceListening,
+    clearError: clearSpeechError
+  } = useSpeechRecognition({
+    onFinalTranscript: (transcript) => {
+      if (handsFreeAutoSend && !isThinking) {
+        const combined = inputPrompt.trim() ? `${inputPrompt.trim()} ${transcript}` : transcript;
+        handleSendMessage(combined);
+        return;
+      }
+      setInputPrompt((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+    }
+  });
 
   // Sync recent feedbacks from Firestore on mount
   useEffect(() => {
@@ -126,6 +153,17 @@ export const AgentStudioView: React.FC<AgentStudioViewProps> = ({
     scrollToBottom();
   }, [messages, isThinking]);
 
+  // Execute forwarded query (e.g. voice or text query from Executive Overview)
+  const consumedQueryRef = useRef<string | null>(null);
+  useEffect(() => {
+    const clean = initialQuery?.trim();
+    if (clean && clean !== consumedQueryRef.current && !isThinking) {
+      consumedQueryRef.current = clean;
+      onConsumeInitialQuery?.();
+      handleSendMessage(clean);
+    }
+  }, [initialQuery]);
+
   const handleSendMessage = async (customText?: string) => {
     const textToSend = (customText || inputPrompt).trim();
     if (!textToSend || isThinking) return;
@@ -148,7 +186,14 @@ export const AgentStudioView: React.FC<AgentStudioViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt: textToSend,
-          conversationHistory: messages.map(m => ({ role: m.role, content: m.content }))
+          conversationHistory: messages.map(m => ({ role: m.role, content: m.content })),
+          tenantContext: {
+            tenantId: currentTenantId,
+            summary,
+            indicators: currentTenant?.healthIndicators || [],
+            invoices: currentTenant?.invoices || [],
+            governedActions
+          }
         })
       });
 
@@ -160,25 +205,15 @@ export const AgentStudioView: React.FC<AgentStudioViewProps> = ({
           setExpandedReasoning(prev => ({ ...prev, [agentData.id]: true }));
         }
       } else {
-        // Safe deterministic response fallback
+        // Safe deterministic response fallback grounded on active entity
         const qLower = textToSend.toLowerCase();
-        let fallbackText = `**Financial Decision Intelligence Analysis:**\n\nBased on your ledger state, ${summary.companyName} holds **${summary.formattedCashBalance}** in cash with a healthy **${summary.healthScore}/100** health score. However, **${summary.formattedOverdueReceivables}** in overdue receivables (>60d) requires active working capital management.\n\n### Recommended Actions:\n1. Execute TReDS discounting for delayed OEM receivables.\n2. Set payment reminder cadence at Day 30 and Day 45.`;
+        const topPending = governedActions.find(a => a.status === 'pending_approval') || governedActions[0];
+        let fallbackText = `**Financial Decision Intelligence Analysis (${summary.companyName}):**\n\nBased on your ledger state, ${summary.companyName} holds **${summary.formattedCashBalance}** in cash (${summary.runwayDays}d runway) with a **${summary.healthScore}/100** health score (${summary.riskLevel} Risk). However, **${summary.formattedOverdueReceivables}** in overdue receivables out of **${summary.formattedTotalReceivables}** requires active working capital management.\n\n### Recommended Actions:\n1. ${topPending ? topPending.title : 'Execute TReDS discounting for delayed OEM receivables.'}\n2. Enforce payment follow-up cadence to reduce DSO from ${summary.dso} days toward ≤45 days.`;
         
         let proposedAction: GovernedAction | undefined = undefined;
-        if (qLower.includes("why") || qLower.includes("risk") || qLower.includes("cash")) {
-          fallbackText = `**Automated Financial Reasoning:**\n\nOverdue receivables of **${summary.formattedOverdueReceivables}** out of total outstanding **${summary.formattedTotalReceivables}** are currently the primary liquidity constraint.\n\n- 🟢 **Cash Cushion:** ${summary.formattedCashBalance} (69 Days Runway)\n- 🟠 **DSO:** 68 Days (Benchmarked to ≤45 Days)\n- 🔴 **Overdue Receivables:** ${summary.formattedOverdueReceivables} overdue past 60 days`;
-          proposedAction = {
-            id: `act-${Date.now()}`,
-            title: "Execute TReDS Invoice Factoring",
-            description: "Discount overdue invoice on TReDS platform to immediately release liquidity.",
-            category: "Liquidity",
-            estimatedCashImpact: 955000,
-            formattedCashImpact: "+₹9.55L Liquid Cash",
-            urgency: "Immediate",
-            status: "pending_approval",
-            riskReduction: "Recovers 67.5% of overdue receivables and prevents cash buffer erosion.",
-            timestamp: "Just now"
-          };
+        if (qLower.includes("why") || qLower.includes("risk") || qLower.includes("cash") || qLower.includes("priorit")) {
+          fallbackText = `**Automated Financial Reasoning (${summary.companyName}):**\n\nOverdue receivables of **${summary.formattedOverdueReceivables}** out of total outstanding **${summary.formattedTotalReceivables}** are currently a primary liquidity driver.\n\n- **Cash Cushion:** ${summary.formattedCashBalance} (${summary.runwayDays} Days Runway)\n- **DSO:** ${summary.dso} Days (Benchmarked to ≤45 Days)\n- **Overdue Receivables:** ${summary.formattedOverdueReceivables} (${summary.riskLevel} Risk)`;
+          proposedAction = topPending;
         }
 
         const fallbackAgentMsg: AgentChatMessage = {
@@ -187,8 +222,8 @@ export const AgentStudioView: React.FC<AgentStudioViewProps> = ({
           content: fallbackText,
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           reasoningSteps: [
-            "Evaluated 9 deterministic indicators against manufacturing benchmarks",
-            "Correlated customer payment schedules against 30-day projected cash flow"
+            `Evaluated ${summary.companyName} deterministic indicators against MSME benchmarks`,
+            `Correlated overdue receivables (${summary.formattedOverdueReceivables}) against 30-day projected cash (${summary.formatted30DayCash})`
           ],
           proposedAction
         };
@@ -200,11 +235,11 @@ export const AgentStudioView: React.FC<AgentStudioViewProps> = ({
       const fallbackAgentMsg: AgentChatMessage = {
         id: `msg-fallback-${Date.now()}`,
         role: 'agent',
-        content: `**Automated Financial Health Assessment:**\n\n${summary.companyName} maintains a **${summary.healthScore}/100** financial health score with **${summary.formattedCashBalance}** operating cash. Review the **Financial Health** and **Receivables** tabs to view specific Green, Orange, and Red status indicators.`,
+        content: `**Automated Financial Health Assessment (${summary.companyName}):**\n\n${summary.companyName} holds a **${summary.healthScore}/100** financial health score (${summary.riskLevel} Risk) with **${summary.formattedCashBalance}** operating cash (${summary.runwayDays}d runway). Review the **Financial Health** and **Receivables** tabs to view specific Green, Orange, and Red status indicators.`,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         reasoningSteps: [
-          "Processed balance sheet liquidity and debt service coverage (2.85x DSCR)",
-          "Confirmed solvency buffer intact despite customer payment delays"
+          `Evaluated ${summary.companyName} liquidity buffer (${summary.runwayDays}d runway)`,
+          `Confirmed ${summary.formattedOverdueReceivables} overdue receivables risk profile`
         ]
       };
       setMessages(prev => [...prev, fallbackAgentMsg]);
@@ -437,31 +472,114 @@ export const AgentStudioView: React.FC<AgentStudioViewProps> = ({
               <div ref={messagesEndRef} />
             </div>
 
-            {/* Input Bar */}
-            <div className="p-3.5 sm:p-4 bg-white border-t border-slate-200">
+            {/* Input Bar with Web Speech Voice-to-Text */}
+            <div className="p-3.5 sm:p-4 bg-white border-t border-slate-200 space-y-2">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (isVoiceListening) stopVoiceListening();
                   handleSendMessage();
                 }}
-                className="flex items-center gap-2"
+                className="flex flex-wrap sm:flex-nowrap items-center gap-2"
               >
                 <input
+                  id="agent-studio-input"
                   type="text"
-                  placeholder="Ask FinSight AI CFO (e.g. 'Simulate 45-day delay on Vortex Dynamics', 'How to improve DSO?')..."
-                  value={inputPrompt}
-                  onChange={(e) => setInputPrompt(e.target.value)}
-                  className="flex-1 text-xs sm:text-sm px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:bg-white text-slate-900 placeholder:text-slate-400"
+                  placeholder={
+                    isVoiceListening
+                      ? 'Listening — speak your financial query...'
+                      : "Ask FinSight AI CFO (e.g. 'Simulate 45-day delay on Vortex Dynamics', 'How to improve DSO?')..."
+                  }
+                  value={
+                    isVoiceListening && interimTranscript
+                      ? `${inputPrompt ? `${inputPrompt} ` : ''}${interimTranscript}`
+                      : inputPrompt
+                  }
+                  onChange={(e) => {
+                    if (speechError) clearSpeechError();
+                    setInputPrompt(e.target.value);
+                  }}
+                  className={`flex-1 min-w-[200px] text-xs sm:text-sm px-4 py-2.5 border rounded-xl focus:outline-hidden focus:ring-2 focus:bg-white text-slate-900 placeholder:text-slate-400 transition-colors ${
+                    isVoiceListening
+                      ? 'bg-rose-50/40 border-rose-300 focus:ring-rose-400'
+                      : 'bg-slate-50 border-slate-200 focus:ring-blue-500'
+                  }`}
                 />
-                <button
-                  type="submit"
-                  disabled={!inputPrompt.trim() || isThinking}
-                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
-                >
-                  <span>Send</span>
-                  <Send className="w-4 h-4" />
-                </button>
+
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  <button
+                    type="button"
+                    id="agent-studio-handsfree-toggle"
+                    onClick={() => setHandsFreeAutoSend((prev) => !prev)}
+                    title={
+                      handsFreeAutoSend
+                        ? 'Hands-free auto-send is ON: speaking automatically submits your query'
+                        : 'Hands-free auto-send is OFF: speaking populates the text box for review'
+                    }
+                    className={`px-2.5 py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap border ${
+                      handsFreeAutoSend
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {handsFreeAutoSend ? 'Hands-free: On' : 'Hands-free: Off'}
+                  </button>
+
+                  <button
+                    type="button"
+                    id="agent-studio-voice-btn"
+                    onClick={toggleVoiceListening}
+                    disabled={!isSpeechSupported || isThinking}
+                    aria-pressed={isVoiceListening}
+                    title={
+                      !isSpeechSupported
+                        ? 'Voice input is not supported in this browser'
+                        : isVoiceListening
+                        ? 'Stop voice dictation'
+                        : 'Speak financial query (Web Speech API)'
+                    }
+                    className={`px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed ${
+                      isVoiceListening
+                        ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200'
+                    }`}
+                  >
+                    {isVoiceListening ? (
+                      <>
+                        <MicOff className="w-4 h-4" />
+                        <span>Listening...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mic className="w-4 h-4 text-blue-600" />
+                        <span className="hidden sm:inline">Voice</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={(!inputPrompt.trim() && !interimTranscript.trim()) || isThinking}
+                    className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs whitespace-nowrap"
+                  >
+                    <span>Send</span>
+                    <Send className="w-4 h-4" />
+                  </button>
+                </div>
               </form>
+
+              {speechError && (
+                <p className="text-xs text-rose-600 flex items-center justify-between gap-2 px-1" role="alert">
+                  <span>{speechError}</span>
+                  <button
+                    type="button"
+                    onClick={clearSpeechError}
+                    className="text-[11px] font-semibold underline hover:text-rose-800 cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </p>
+              )}
             </div>
           </div>
 

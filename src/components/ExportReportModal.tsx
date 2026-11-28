@@ -23,6 +23,7 @@ import {
 } from '../types';
 import { useCurrency } from '../contexts/CurrencyContext';
 import { generateFinancialReportPdf, printFinancialReport } from '../utils/pdfGenerator';
+import { getCurrentIndianFyQuarter } from '../utils/dateAnchor';
 import { FinSightLogo } from './FinSightLogo';
 
 interface ExportReportModalProps {
@@ -48,9 +49,11 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
 }) => {
   const { currency, formatCompact, formatSignedCompact } = useCurrency();
 
-  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>('q2_fy26');
-  const [startDate, setStartDate] = useState('2026-07-01');
-  const [endDate, setEndDate] = useState('2026-09-30');
+  const activeQuarter = useMemo(() => getCurrentIndianFyQuarter(), []);
+
+  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>(activeQuarter.preset);
+  const [startDate, setStartDate] = useState(activeQuarter.startDate);
+  const [endDate, setEndDate] = useState(activeQuarter.endDate);
   const [exportFormat, setExportFormat] = useState<'pdf' | 'csv' | 'json'>('pdf');
 
   // Modular sections inclusion
@@ -373,7 +376,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span>Q2 FY26 (Current)</span>
+                  <span>Q2 FY26{activeQuarter.preset === 'q2_fy26' ? ' (Current)' : ''}</span>
                   {periodPreset === 'q2_fy26' && <CheckCircle2 className="w-3 h-3 text-blue-600" />}
                 </div>
                 <div className="text-[10px] text-slate-500 font-normal">Jul 01 – Sep 30, 2026</div>
@@ -389,7 +392,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span>Q1 FY26</span>
+                  <span>Q1 FY26{activeQuarter.preset === 'q1_fy26' ? ' (Current)' : ''}</span>
                   {periodPreset === 'q1_fy26' && <CheckCircle2 className="w-3 h-3 text-blue-600" />}
                 </div>
                 <div className="text-[10px] text-slate-500 font-normal">Apr 01 – Jun 30, 2026</div>
@@ -405,7 +408,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span>Q3 FY26 (Forecast)</span>
+                  <span>Q3 FY26{activeQuarter.preset === 'q3_fy26' ? ' (Current)' : ''}</span>
                   {periodPreset === 'q3_fy26' && <CheckCircle2 className="w-3 h-3 text-blue-600" />}
                 </div>
                 <div className="text-[10px] text-slate-500 font-normal">Oct 01 – Dec 31, 2026</div>
@@ -421,7 +424,7 @@ export const ExportReportModal: React.FC<ExportReportModalProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span>Q4 FY26</span>
+                  <span>Q4 FY26{activeQuarter.preset === 'q4_fy26' ? ' (Current)' : ''}</span>
                   {periodPreset === 'q4_fy26' && <CheckCircle2 className="w-3 h-3 text-blue-600" />}
                 </div>
                 <div className="text-[10px] text-slate-500 font-normal">Jan 01 – Mar 31, 2027</div>

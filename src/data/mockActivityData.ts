@@ -113,13 +113,13 @@ export const INITIAL_ZENITH_ACTIVITIES: AuditActivityItem[] = [
     id: 'act-zen-1',
     timestamp: '35 mins ago',
     actor: {
-      name: 'Vikram Malhotra',
+      name: 'Rajesh Patel',
       role: 'cfo'
     },
     type: 'approval',
     title: 'Authorized ₹45.0L 5-Axis CNC Capex Financing Allocation',
     description: 'Approved vendor advance disbursement under SIDBI concessional green-machining credit line.',
-    impact: 'DSCR 3.92x (Robust)',
+    impact: 'Utilization Watch (89.2%)',
     status: 'completed',
     category: 'Liquidity'
   },
