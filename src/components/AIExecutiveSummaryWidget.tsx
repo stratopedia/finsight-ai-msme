@@ -56,6 +56,22 @@ export const AIExecutiveSummaryWidget: React.FC<AIExecutiveSummaryWidgetProps> =
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const latestCacheKeyRef = useRef<string>('');
+  const payloadRef = useRef({
+    tenantId,
+    summary,
+    indicators,
+    governedActions,
+    invoices,
+    currency: currency as Currency
+  });
+  payloadRef.current = {
+    tenantId,
+    summary,
+    indicators,
+    governedActions,
+    invoices,
+    currency: currency as Currency
+  };
 
   const cacheKey = `${tenantId}:${summary.companyName}:${currency}:${summary.healthScore}:${summary.cashBalance}:${summary.totalReceivables}:${summary.overdueReceivables}:${summary.runwayDays}:${summary.dso}:${governedActions.filter(a => a.status === 'pending_approval').length}`;
   latestCacheKeyRef.current = cacheKey;
@@ -63,8 +79,15 @@ export const AIExecutiveSummaryWidget: React.FC<AIExecutiveSummaryWidgetProps> =
   const fetchExecutiveSummary = useCallback(
     async (forceRefresh: boolean = false) => {
       const requestCacheKey = cacheKey;
-      const expectedTenantId = tenantId;
-      const expectedCompanyName = summary.companyName;
+      const {
+        tenantId: expectedTenantId,
+        summary: activeSummary,
+        indicators: activeIndicators,
+        governedActions: activeActions,
+        invoices: activeInvoices,
+        currency: activeCurrency
+      } = payloadRef.current;
+      const expectedCompanyName = activeSummary.companyName;
 
       if (!forceRefresh && summaryCache.has(requestCacheKey)) {
         setData(summaryCache.get(requestCacheKey)!);
@@ -90,11 +113,11 @@ export const AIExecutiveSummaryWidget: React.FC<AIExecutiveSummaryWidgetProps> =
           signal: controller.signal,
           body: JSON.stringify({
             tenantId: expectedTenantId,
-            summary,
-            indicators,
-            governedActions,
-            invoices,
-            currency: currency as Currency
+            summary: activeSummary,
+            indicators: activeIndicators,
+            governedActions: activeActions,
+            invoices: activeInvoices,
+            currency: activeCurrency
           })
         });
 
@@ -138,7 +161,7 @@ export const AIExecutiveSummaryWidget: React.FC<AIExecutiveSummaryWidgetProps> =
         }
       }
     },
-    [cacheKey, tenantId, summary, indicators, governedActions, invoices, currency]
+    [cacheKey]
   );
 
   useEffect(() => {

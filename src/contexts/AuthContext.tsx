@@ -39,7 +39,7 @@ interface AuthContextType {
   currentRole: AppRole;
   switchRole: (newRole: AppRole) => Promise<void>;
   can: (permission: PermissionKey) => boolean;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: (preferredRole?: AppRole) => Promise<void>;
   signInAsDemoUser: (persona?: { email: string; displayName: string; role: AppRole }) => Promise<void>;
   logout: () => Promise<void>;
   userFinancialSummary: CompanyFinancialSummary | null;
@@ -102,13 +102,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   // Helper to initialize or fetch profile in Firestore/local
-  const syncUserProfile = async (user: User, preferredRole: AppRole = 'cfo') => {
+  const syncUserProfile = async (
+    user: User,
+    preferredRole: AppRole = 'cfo',
+    overrideExistingRole: boolean = false
+  ) => {
     const tourCompletedKey = `finsight_tour_completed_${user.uid}`;
     const isLocalCompleted = localStorage.getItem(tourCompletedKey) === 'true';
-    const isFirebaseAuthed = Boolean(auth.currentUser && auth.currentUser.uid === user.uid);
+    const isFirebaseAuthed = Boolean(auth?.currentUser && auth.currentUser.uid === user.uid);
 
     // If running in local demo / unauthenticated persona mode, populate local state directly
-    if (!isFirebaseAuthed) {
+    if (!isFirebaseAuthed || !db) {
       const fallbackProfile: UserProfile = {
         uid: user.uid,
         email: user.email,
@@ -173,10 +177,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } else {
         const data = userDoc.data() as UserProfile;
-        setUserProfile(data);
-        if (data.role) {
-          setCurrentRole(data.role);
+        const resolvedRole = overrideExistingRole ? preferredRole : (data.role || preferredRole);
+        const updatedProfile: UserProfile = {
+          ...data,
+          role: resolvedRole,
+          lastLoginAt: new Date().toISOString()
+        };
+        if (overrideExistingRole && data.role !== preferredRole) {
+          await setDoc(userDocRef, { role: preferredRole, lastLoginAt: updatedProfile.lastLoginAt }, { merge: true });
         }
+        setUserProfile(updatedProfile);
+        setCurrentRole(resolvedRole);
 
         // Check if user has not yet completed the interactive walkthrough tour
         if (data.hasCompletedTour === false && !isLocalCompleted) {
@@ -213,36 +224,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
+    const handleSignedOutFallback = async () => {
+      const savedSession = localStorage.getItem('finsight_active_demo_user');
+      if (savedSession) {
+        try {
+          const parsed = JSON.parse(savedSession);
+          const demoUser = {
+            uid: parsed.uid,
+            email: parsed.email,
+            displayName: parsed.displayName,
+            photoURL: parsed.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(parsed.displayName || 'User')}`,
+            emailVerified: true
+          } as unknown as User;
+
+          setCurrentUser(demoUser);
+          await syncUserProfile(demoUser, parsed.role || 'cfo');
+          return;
+        } catch {
+          // Fall through to unauthenticated state
+        }
+      }
+      setCurrentUser(null);
+      setUserProfile(null);
+      setUserFinancialSummary(null);
+      setUserActions(INITIAL_GOVERNED_ACTIONS);
+    };
+
+    if (!auth) {
+      void handleSignedOutFallback().finally(() => setLoading(false));
+      return;
+    }
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
-        setCurrentUser(user);
-        await syncUserProfile(user, 'cfo');
-      } else {
-        // Check for saved demo/verified session in local storage
-        const savedSession = localStorage.getItem('finsight_active_demo_user');
-        if (savedSession) {
-          try {
-            const parsed = JSON.parse(savedSession);
-            const demoUser = {
-              uid: parsed.uid,
-              email: parsed.email,
-              displayName: parsed.displayName,
-              photoURL: parsed.photoURL || `https://api.dicebear.com/7.x/avataaars/svg?seed=${parsed.displayName}`,
-              emailVerified: true
-            } as unknown as User;
-
-            setCurrentUser(demoUser);
-            await syncUserProfile(demoUser, parsed.role || 'cfo');
-          } catch {
-            setUserProfile(null);
-            setUserFinancialSummary(null);
-            setUserActions(INITIAL_GOVERNED_ACTIONS);
-          }
-        } else {
-          setUserProfile(null);
-          setUserFinancialSummary(null);
-          setUserActions(INITIAL_GOVERNED_ACTIONS);
+        const pendingRole = sessionStorage.getItem('finsight_pending_google_role') as AppRole | null;
+        if (pendingRole) {
+          sessionStorage.removeItem('finsight_pending_google_role');
         }
+        setCurrentUser(user);
+        await syncUserProfile(user, pendingRole || 'cfo', Boolean(pendingRole));
+      } else {
+        await handleSignedOutFallback();
       }
       setLoading(false);
     });
@@ -276,13 +298,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsubscribe();
   }, [currentUser]);
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = async (preferredRole?: AppRole) => {
     try {
       if (!auth || !googleProvider) {
         throw new Error("Firebase Auth service is unavailable.");
       }
+      if (preferredRole) {
+        sessionStorage.setItem('finsight_pending_google_role', preferredRole);
+      }
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
+      sessionStorage.removeItem('finsight_pending_google_role');
       console.error("Google sign in failed:", error);
       throw error;
     }
@@ -316,6 +342,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = async () => {
     try {
       localStorage.removeItem('finsight_active_demo_user');
+      sessionStorage.removeItem('finsight_pending_google_role');
+      setIsTourOpen(false);
       setCurrentUser(null);
       setUserProfile(null);
       setUserFinancialSummary(null);

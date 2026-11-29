@@ -22,6 +22,7 @@ import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import { ExportReportModal } from './components/ExportReportModal';
 import { ProductTourModal } from './components/ProductTourModal';
 import { FinSightLogo } from './components/FinSightLogo';
+import { LoginPage } from './components/LoginPage';
 import { useAuth } from './contexts/AuthContext';
 import { useTenant } from './contexts/TenantContext';
 
@@ -269,6 +270,7 @@ const enforceTenantLedger = (
 export default function App() {
   const {
     currentUser,
+    loading: authLoading,
     updateUserSummary,
     updateActionStatus,
     isTourOpen,
@@ -736,6 +738,19 @@ export default function App() {
     selectedAction && (!selectedAction.tenantId || selectedAction.tenantId === currentTenant.id)
       ? selectedAction
       : null;
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-3 text-slate-600">
+        <div className="w-8 h-8 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+        <p className="text-sm font-medium text-slate-600">Verifying session and RBAC permissions...</p>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return <LoginPage />;
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col selection:bg-blue-100 selection:text-blue-900">

@@ -23,45 +23,57 @@ let invoices = [ ...INITIAL_INVOICES ];
 let riskSignals = [ ...INITIAL_RISK_SIGNALS ];
 let governedActions = [ ...INITIAL_GOVERNED_ACTIONS ];
 
-// Lazy initialized Gemini client (re-initializes if GEMINI_API_KEY changes)
-let genAiClient: GoogleGenAI | null = null;
-let cachedGeminiApiKey: string | null = null;
-
-function getNormalizedGeminiKey(): string | null {
-  const candidates = [process.env.GEMINI_API_KEY_1, process.env.GEMINI_API_KEY];
-  for (const candidate of candidates) {
-    const raw = (candidate || '').trim().replace(/^["']|["']$/g, '');
-    if (raw && raw !== 'MY_GEMINI_API_KEY' && raw !== 'YOUR_API_KEY') {
-      return raw;
+function getGeminiKeyCandidates(): Array<{ source: string; key: string }> {
+  const entries: Array<{ source: string; raw: string | undefined }> = [
+    { source: "FINSIGHT_API_KEY", raw: process.env.FINSIGHT_API_KEY },
+    { source: "GEMINI_API_KEY", raw: process.env.GEMINI_API_KEY },
+    { source: "GEMINI_API_KEY_1", raw: process.env.GEMINI_API_KEY_1 }
+  ];
+  const seen = new Set<string>();
+  const valid: Array<{ source: string; key: string }> = [];
+  for (const entry of entries) {
+    const cleaned = (entry.raw || '').trim().replace(/^["']|["']$/g, '');
+    if (
+      cleaned &&
+      cleaned !== 'MY_FINSIGHT_API_KEY' &&
+      cleaned !== 'MY_GEMINI_API_KEY' &&
+      cleaned !== 'YOUR_API_KEY' &&
+      !seen.has(cleaned)
+    ) {
+      seen.add(cleaned);
+      valid.push({ source: entry.source, key: cleaned });
     }
   }
-  return null;
+  return valid;
 }
 
-function getGenAI(): GoogleGenAI | null {
-  const apiKey = getNormalizedGeminiKey();
-  if (!apiKey) {
-    genAiClient = null;
-    cachedGeminiApiKey = null;
-    return null;
-  }
-  if (!genAiClient || cachedGeminiApiKey !== apiKey) {
-    try {
-      genAiClient = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: {
-            'User-Agent': 'aistudio-build'
-          }
-        }
-      });
-      cachedGeminiApiKey = apiKey;
-    } catch (err) {
-      console.warn("Could not instantiate GoogleGenAI client:", err);
-      return null;
+function getNormalizedGeminiKey(): string | null {
+  return getGeminiKeyCandidates()[0]?.key || null;
+}
+
+function createGenAIClient(apiKey: string): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build'
+      }
     }
-  }
-  return genAiClient;
+  });
+}
+
+function isGeminiAuthError(err: any): boolean {
+  const errStatus = Number(err?.status || err?.code);
+  const errMsg = String(err?.message || "");
+  return (
+    errStatus === 401 ||
+    errStatus === 403 ||
+    errMsg.includes("API_KEY_INVALID") ||
+    errMsg.includes("PERMISSION_DENIED") ||
+    errMsg.includes("UNAUTHENTICATED") ||
+    errMsg.includes("API key not valid") ||
+    errMsg.includes("API key expired")
+  );
 }
 
 async function startServer() {
@@ -312,8 +324,8 @@ async function startServer() {
       .sort((a: any, b: any) => Number(b.amount || 0) - Number(a.amount || 0))[0];
     const topPendingAction = activeActions.find((a: any) => a.status === "pending_approval") || activeActions[0];
 
-    // Try Gemini API if available with resilient model fallback
-    const genAI = getGenAI();
+    // Try Gemini API if available with resilient key & model fallback
+    const keyCandidates = getGeminiKeyCandidates();
     let geminiResponseText: string | null = null;
     let reasoningSteps: string[] = [
       `Accessing synthetic financial ledger for ${activeSummary.companyName}...`,
@@ -321,7 +333,7 @@ async function startServer() {
       `Correlating overdue receivables (${activeSummary.formattedOverdueReceivables}) against 30-day projected cash (${activeSummary.formatted30DayCash})...`
     ];
 
-    if (genAI && getNormalizedGeminiKey()) {
+    if (keyCandidates.length > 0) {
       const systemPrompt = `You are FinSight AI, the autonomous Governed AI CFO and Financial Decision Intelligence agent for MSMEs.
 [DISCLAIMER: All financial figures, metrics, and company names are strictly synthetic demo simulation data. This is not real-time or live data.]
 CRITICAL: Answer ONLY about the active entity below. Never reference any other company name or numbers from another entity.
@@ -350,35 +362,47 @@ Respond with structured, highly authoritative, concise financial decision intell
       // Candidate models according to platform specifications
       const candidateModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
 
-      for (const modelName of candidateModels) {
-        try {
-          const geminiCall = genAI.models.generateContent({
-            model: modelName,
-            contents: query,
-            config: {
-              systemInstruction: systemPrompt
+      for (const candidate of keyCandidates) {
+        const client = createGenAIClient(candidate.key);
+        let authFailedForCandidate = false;
+
+        for (const modelName of candidateModels) {
+          try {
+            const geminiCall = client.models.generateContent({
+              model: modelName,
+              contents: query,
+              config: {
+                systemInstruction: systemPrompt
+              }
+            });
+
+            // 7-second timeout guard
+            const timeoutCall = new Promise<null>((_, reject) =>
+              setTimeout(() => reject(new Error(`Timeout with ${modelName}`)), 7000)
+            );
+
+            const response: any = await Promise.race([geminiCall, timeoutCall]);
+
+            if (response && response.text) {
+              geminiResponseText = response.text;
+              reasoningSteps.push(`Reasoning synthesized via ${modelName} model.`);
+              break;
             }
-          });
-
-          // 7-second timeout guard
-          const timeoutCall = new Promise<null>((_, reject) =>
-            setTimeout(() => reject(new Error(`Timeout with ${modelName}`)), 7000)
-          );
-
-          const response: any = await Promise.race([geminiCall, timeoutCall]);
-
-          if (response && response.text) {
-            geminiResponseText = response.text;
-            reasoningSteps.push(`Reasoning synthesized via ${modelName} model.`);
-            break;
+          } catch (err: any) {
+            if (isGeminiAuthError(err)) {
+              authFailedForCandidate = true;
+              break;
+            }
+            const errStatus = err?.status || err?.code;
+            const errMsg = String(err?.message || "");
+            if (errStatus === 503 || errMsg.includes("503") || errMsg.includes("high demand")) {
+              console.info(`Model ${modelName} currently under high demand; trying alternate fallback model...`);
+            }
           }
-        } catch (err: any) {
-          // If model has a 503 temporary demand spike or timeout, log info and try fallback model
-          const errStatus = err?.status || err?.code;
-          const errMsg = String(err?.message || "");
-          if (errStatus === 503 || errMsg.includes("503") || errMsg.includes("high demand")) {
-            console.info(`Model ${modelName} currently under high demand; trying alternate fallback model...`);
-          }
+        }
+
+        if (geminiResponseText || !authFailedForCandidate) {
+          break;
         }
       }
 
@@ -431,8 +455,8 @@ Respond with structured, highly authoritative, concise financial decision intell
 
   // 8b. AI Executive Summary Widget Endpoint (3 concise LLM bullet points)
   app.post("/api/executive-summary", async (req, res) => {
-    const genAI = getGenAI();
-    if (!genAI) {
+    const keyCandidates = getGeminiKeyCandidates();
+    if (keyCandidates.length === 0) {
       return res.status(503).json({
         error: "Gemini API key is not configured. Please check or select a valid GEMINI_API_KEY in Settings > Secrets."
       });
@@ -501,100 +525,130 @@ Respond with structured, highly authoritative, concise financial decision intell
       pendingGovernedActions: pendingActs.slice(0, 3).map((a: any) => `${a.title} (${fmt(a.estimatedCashImpact)} impact, urgency: ${a.urgency})`)
     };
 
-    try {
-      const response = await genAI.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: `Summarize ONLY ${summary.companyName}'s current financial health into exactly 3 concise executive bullet points:\n${JSON.stringify(contextPayload, null, 2)}`,
-        config: {
-          systemInstruction:
-            `You are an executive CFO intelligence engine summarizing ${summary.companyName}. Produce a sharp, grounded financial health summary using ONLY the provided figures, customer names, and currency for ${summary.companyName}. Never mention any other company. ` +
-            "Return JSON with a 1-sentence 'headline' naming the company and an array 'bullets' of EXACTLY 3 items: " +
-            "(1) Liquidity & Runway posture, (2) Primary Risk / Receivables bottleneck, and (3) Highest-impact immediate priority. " +
-            "Each bullet's 'point' must be 1 concise sentence (16 to 28 words), specific with numbers, and free of fluff. " +
-            "Set 'sentiment' strictly to 'positive', 'warning', or 'critical'.",
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              headline: {
-                type: Type.STRING,
-                description: "Single concise executive sentence summarizing overall financial posture."
-              },
-              bullets: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    label: {
-                      type: Type.STRING,
-                      description: "Short 2-4 word category label, e.g. Liquidity Posture"
-                    },
-                    point: {
-                      type: Type.STRING,
-                      description: "One concise sentence (16-28 words) summarizing the insight with exact figures."
-                    },
-                    sentiment: {
-                      type: Type.STRING,
-                      description: "Must be one of: positive, warning, critical"
-                    }
+    const candidateModels = ["gemini-4-hydrogen", "gemini-3.1-flash-lite"];
+    let lastErr: any = null;
+
+    for (const candidate of keyCandidates) {
+      const client = createGenAIClient(candidate.key);
+      let authFailed = false;
+
+      for (const modelName of candidateModels) {
+        try {
+          const response = await client.models.generateContent({
+            model: modelName,
+            contents: `Summarize ONLY ${summary.companyName}'s current financial health into exactly 3 concise executive bullet points:\n${JSON.stringify(contextPayload, null, 2)}`,
+            config: {
+              systemInstruction:
+                `You are an executive CFO intelligence engine summarizing ${summary.companyName}. Produce a sharp, grounded financial health summary using ONLY the provided figures, customer names, and currency for ${summary.companyName}. Never mention any other company. ` +
+                "Return JSON with a 1-sentence 'headline' naming the company and an array 'bullets' of EXACTLY 3 items: " +
+                "(1) Liquidity & Runway posture, (2) Primary Risk / Receivables bottleneck, and (3) Highest-impact immediate priority. " +
+                "Each bullet's 'point' must be 1 concise sentence (16 to 28 words), specific with numbers, and free of fluff. " +
+                "Set 'sentiment' strictly to 'positive', 'warning', or 'critical'.",
+              ...(modelName === "gemini-4-hydrogen" ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  headline: {
+                    type: Type.STRING,
+                    description: "Single concise executive sentence summarizing overall financial posture."
                   },
-                  required: ["label", "point", "sentiment"]
-                }
+                  bullets: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        label: {
+                          type: Type.STRING,
+                          description: "Short 2-4 word category label, e.g. Liquidity Posture"
+                        },
+                        point: {
+                          type: Type.STRING,
+                          description: "One concise sentence (16-28 words) summarizing the insight with exact figures."
+                        },
+                        sentiment: {
+                          type: Type.STRING,
+                          description: "Must be one of: positive, warning, critical"
+                        }
+                      },
+                      required: ["label", "point", "sentiment"]
+                    }
+                  }
+                },
+                required: ["headline", "bullets"]
               }
-            },
-            required: ["headline", "bullets"]
+            }
+          });
+
+          const rawText = (response.text ?? "{}").trim();
+          const parsed = JSON.parse(rawText);
+          const rawBullets = Array.isArray(parsed.bullets) ? parsed.bullets.slice(0, 3) : [];
+
+          if (rawBullets.length === 0) {
+            return res.status(502).json({
+              error: "Model returned an empty summary. Please regenerate."
+            });
           }
+
+          const normalizedBullets = rawBullets.map((b: any) => ({
+            label: String(b.label || "Key Insight").trim(),
+            point: String(b.point || "").trim(),
+            sentiment: b.sentiment === "critical" || b.sentiment === "warning" || b.sentiment === "positive"
+              ? b.sentiment
+              : "warning"
+          }));
+
+          return res.json({
+            tenantId: tenantId || null,
+            companyName: summary.companyName,
+            headline: String(parsed.headline || "").trim(),
+            bullets: normalizedBullets,
+            model: modelName,
+            generatedAt: new Date().toISOString()
+          });
+        } catch (err: any) {
+          lastErr = err;
+          if (isGeminiAuthError(err)) {
+            authFailed = true;
+            console.warn(`Gemini key (${candidate.source}) rejected on /api/executive-summary (${err?.status || err?.code}): ${err?.message}`);
+            break;
+          }
+          const errStatus = Number(err?.status || err?.code);
+          if (errStatus === 404 || errStatus === 503) {
+            continue;
+          }
+          break;
         }
-      });
-
-      const rawText = (response.text ?? "{}").trim();
-      const parsed = JSON.parse(rawText);
-      const rawBullets = Array.isArray(parsed.bullets) ? parsed.bullets.slice(0, 3) : [];
-
-      if (rawBullets.length === 0) {
-        return res.status(502).json({
-          error: "Model returned an empty summary. Please regenerate."
-        });
       }
 
-      const normalizedBullets = rawBullets.map((b: any) => ({
-        label: String(b.label || "Key Insight").trim(),
-        point: String(b.point || "").trim(),
-        sentiment: b.sentiment === "critical" || b.sentiment === "warning" || b.sentiment === "positive"
-          ? b.sentiment
-          : "warning"
-      }));
-
-      return res.json({
-        tenantId: tenantId || null,
-        companyName: summary.companyName,
-        headline: String(parsed.headline || "").trim(),
-        bullets: normalizedBullets,
-        model: "gemini-4-hydrogen",
-        generatedAt: new Date().toISOString()
-      });
-    } catch (err: any) {
-      const errStatus = err?.status || err?.code;
-      const errMsg = String(err?.message || "Failed to generate AI executive summary.");
-
-      if (errStatus === 403 || errStatus === 400 || errMsg.includes("API_KEY_INVALID") || errMsg.includes("PERMISSION_DENIED") || errMsg.includes("API key not valid")) {
-        console.warn("Gemini API key validation failed on /api/executive-summary. Prompting user to verify Settings > Secrets.");
-        return res.status(403).json({
-          error: "Your Gemini API key is invalid or unauthorized. Please check or select a valid API key in the Settings > Secrets panel."
-        });
+      if (!authFailed) {
+        break;
       }
-      if (errStatus === 429 || errMsg.includes("RESOURCE_EXHAUSTED")) {
-        console.warn("Gemini API quota or rate limit reached on /api/executive-summary.");
-        return res.status(429).json({
-          error: "Gemini API rate limit or quota reached. Please wait a moment and try again."
-        });
-      }
-      console.error("Executive summary generation error:", errMsg);
-      return res.status(500).json({
-        error: `Unable to generate AI Executive Summary: ${errMsg}`
+    }
+
+    const errStatus = Number(lastErr?.status || lastErr?.code);
+    const errMsg = String(lastErr?.message || "Failed to generate AI executive summary.");
+    const sanitizedReason = errMsg.replace(/AIza[0-9A-Za-z_-]+/g, "[REDACTED_KEY]");
+
+    if (isGeminiAuthError(lastErr)) {
+      return res.status(403).json({
+        error: "Your Gemini API key is invalid or unauthorized. Please check or select a valid API key in the Settings > Secrets panel.",
+        statusCode: errStatus || 403,
+        reason: sanitizedReason
       });
     }
+    if (errStatus === 429 || errMsg.includes("RESOURCE_EXHAUSTED")) {
+      console.warn("Gemini API quota or rate limit reached on /api/executive-summary.");
+      return res.status(429).json({
+        error: "Gemini API rate limit or quota reached. Please wait a moment and try again.",
+        statusCode: 429,
+        reason: sanitizedReason
+      });
+    }
+    console.error("Executive summary generation error:", errStatus, errMsg);
+    return res.status(errStatus >= 400 && errStatus < 600 ? errStatus : 500).json({
+      error: `Unable to generate AI Executive Summary: ${sanitizedReason}`
+    });
   });
 
   // 9. Governed Decision Action Execution
