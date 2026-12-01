@@ -13,7 +13,8 @@ import {
   FileSpreadsheet,
   Presentation,
   Keyboard,
-  Compass
+  Compass,
+  HelpCircle
 } from 'lucide-react';
 import { CompanyFinancialSummary } from '../types';
 import { AuthControl } from './AuthControl';
@@ -70,7 +71,8 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'risks', label: 'Risk Signals', icon: AlertTriangle, shortcutKey: 'S', badgeCount: `${indicatorCounts.red + indicatorCounts.orange}` },
     { id: 'simulator', label: 'What-If Simulator', icon: Sliders, shortcutKey: 'W', badge: null },
     { id: 'agent_studio', label: 'AI CFO Decision Studio', icon: Bot, shortcutKey: 'A', highlight: true },
-    { id: 'demo_walkthrough', label: 'Demo Walkthrough & Script', icon: Presentation, shortcutKey: 'D', badgeCount: '3 Decks' }
+    { id: 'demo_walkthrough', label: 'Demo Walkthrough & Script', icon: Presentation, shortcutKey: 'D', badgeCount: '3 Decks' },
+    { id: 'faq', label: 'FAQ', icon: HelpCircle, shortcutKey: 'F', badge: null }
   ];
 
   return (

@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Command, Keyboard, ArrowRight, Layers, Activity, PieChart, TrendingUp, AlertTriangle, Sliders, Bot, Presentation, Download } from 'lucide-react';
+import { X, Command, Keyboard, ArrowRight, Layers, Activity, PieChart, TrendingUp, AlertTriangle, Sliders, Bot, Presentation, Download, HelpCircle } from 'lucide-react';
 
 interface KeyboardShortcutsModalProps {
   isOpen: boolean;
@@ -24,7 +24,8 @@ export const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({
     { key: 'S', altKey: 'K', label: 'Risk Signals', tabId: 'risks', icon: AlertTriangle, desc: 'Concentration, margin erosion & supplier risk' },
     { key: 'W', altKey: 'M', label: 'What-If Simulator', tabId: 'simulator', icon: Sliders, desc: 'Customer delay shock & price hike stress' },
     { key: 'A', label: 'AI CFO Decision Studio', tabId: 'agent_studio', icon: Bot, desc: 'Autonomous reasoning, prompt actions & queries' },
-    { key: 'D', label: 'Demo Walkthrough & Script', tabId: 'demo_walkthrough', icon: Presentation, desc: 'Pitch decks, script and live presentation' }
+    { key: 'D', label: 'Demo Walkthrough & Script', tabId: 'demo_walkthrough', icon: Presentation, desc: 'Pitch decks, script and live presentation' },
+    { key: 'F', label: 'Frequently Asked Questions', tabId: 'faq', icon: HelpCircle, desc: 'Data sources, metrics, simulation & RBAC help' }
   ];
 
   const actionShortcuts = [

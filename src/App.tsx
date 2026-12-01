@@ -23,6 +23,7 @@ import { ExportReportModal } from './components/ExportReportModal';
 import { ProductTourModal } from './components/ProductTourModal';
 import { FinSightLogo } from './components/FinSightLogo';
 import { LoginPage } from './components/LoginPage';
+import { FAQView } from './components/FAQView';
 import { useAuth } from './contexts/AuthContext';
 import { useTenant } from './contexts/TenantContext';
 
@@ -395,6 +396,10 @@ export default function App() {
           case 'd':
             e.preventDefault();
             setCurrentTab('demo_walkthrough');
+            break;
+          case 'f':
+            e.preventDefault();
+            setCurrentTab('faq');
             break;
         }
       }
@@ -881,6 +886,14 @@ export default function App() {
             onNavigateTab={setCurrentTab}
           />
         )}
+
+        {currentTab === 'faq' && (
+          <FAQView
+            onNavigateTab={setCurrentTab}
+            onStartTour={startTour}
+            onOpenShortcutsModal={() => setIsShortcutsOpen(true)}
+          />
+        )}
       </main>
 
       {/* Indicator Detail Modal */}
@@ -961,9 +974,22 @@ export default function App() {
               <strong className="text-slate-900 font-bold">FinSight AI</strong> • <span className="font-semibold text-slate-700">See the risk. Simulate the future. Make the decision.</span> • Financial Decision Intelligence for MSMEs
             </span>
           </div>
-          <span className="font-mono text-[11px] text-slate-500">
-            Active Tenant: <strong className="text-slate-800">{currentTenant.name}</strong> ({currentTenant.id}) • Multi-Tenant Isolated Ledger
-          </span>
+          <div className="flex items-center gap-3 flex-wrap justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentTab('faq');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline transition-colors cursor-pointer"
+            >
+              FAQ & Help
+            </button>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span className="font-mono text-[11px] text-slate-500">
+              Active Tenant: <strong className="text-slate-800">{currentTenant.name}</strong> ({currentTenant.id}) · Multi-Tenant Isolated Ledger
+            </span>
+          </div>
         </div>
       </footer>
     </div>
